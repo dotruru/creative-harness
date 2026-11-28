@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "creative-harness"
+version = "0.1.0"
+description = "Brief + ICP -> one finished piece plus a full, scored decision trace."
+requires-python = ">=3.11"
+dependencies = [
+    "fal-client",
+    "openai",
+    "numpy",
+    "torch",
+    "open_clip_torch",
+    "dreamsim",
+    "transformers",
+    "vendi-score",
+    "opencv-python",
+    "librosa",
+    "pillow",
+    "pyyaml",
+    "python-dotenv",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools]
+packages = ["harness"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: downloads or runs real models (run with -m slow)"]
+addopts = "-m 'not slow'"

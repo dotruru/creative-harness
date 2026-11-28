@@ -1,0 +1,27 @@
+# environment and secrets
+.venv/
+.env
+
+# run outputs (includes scraped reference media under runs/<id>/refs/)
+runs/
+
+# model caches
+.cache/
+models/
+checkpoints/
+*.pt
+*.pth
+*.safetensors
+.huggingface/
+
+# python
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# tooling scratch
+.superpowers/
+.DS_Store
