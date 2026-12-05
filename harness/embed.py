@@ -1,4 +1,13 @@
-"""Image embedders for the taste scorer: DreamSim (look), CLIP (meaning), DINOv2. Runs locally."""
+"""Image embedders for the taste scorer: DreamSim (look), CLIP (meaning), DINOv2. Runs locally.
+
+Why these three (docs/research.md, "The stack"):
+- DreamSim: 96.2% agreement with human similarity judgments on NIGHTS, above OpenCLIP,
+  DINO and CLIP alone (https://github.com/ssnl/dreamsim). Answers "does it look like their feed?"
+- CLIP ViT-L/14: text-image embedding, places images with similar style and subject close
+  together (https://arxiv.org/pdf/2504.08446). Answers "does it mean the same thing?"
+- DINOv2 ViT-L/14: richest encoder for comparing whole image sets across 17 metrics
+  (Stein et al., NeurIPS 2023).
+"""
 from __future__ import annotations
 
 import os
