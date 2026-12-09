@@ -76,3 +76,16 @@ HARNESS_FAKE=1 .venv/bin/pytest -m slow   # downloads CLIP, DreamSim, DINOv2
 ```
 
 Scraped reference media stays under `runs/<run_id>/refs/`, which is gitignored and never published.
+
+## Attention corpus
+
+The harness's new direction is a continuous study of what holds attention in short video across audiences. `harness/corpus/` collects the field data for it: for each audience in [`corpus/icps.yaml`](corpus/icps.yaml), newest-first TikTok searches through Monid's free endpoints, each creator's recent videos as a baseline, follower counts, and fresh snapshots of every video's counts at about 1, 3 and 7 days after posting.
+
+```bash
+python -m harness.corpus collect --icp all --budget 40   # one pass, at most 40 Monid calls
+python -m harness.corpus status                          # counts per audience and calls used
+```
+
+The key is read from `MONID_API_KEY` or the macOS Keychain. Every run sends `maxCost: 0`, and a local ledger keeps the free tier's limits of 50 calls an hour and 200 a day. The outcome in `harness/corpus/metrics.py` is each video's views and likes relative to the same creator's median, a within-creator design that removes follower count ([Ling et al. 2021](https://arxiv.org/abs/2111.02452)). It is still a proxy shaped by reach, not a measure of attention: views record the algorithm's distribution decision ([Chaney, Stewart & Engelhardt 2018](https://arxiv.org/abs/1710.11214)), and watch time is not public for other people's videos.
+
+The data stays in `corpus/data/`, which is gitignored. Nothing is collected while logged in, and no video files are redistributed. [`PRIVACY.md`](PRIVACY.md) covers what is kept, the legal basis and how to opt out.

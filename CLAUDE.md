@@ -16,6 +16,7 @@ A Python engine that turns a brief + ICP into one finished piece of content plus
 - The budget cap in `brief.json` is checked before every paid call.
 - JSON field names in the data contracts are fixed. Add fields, never rename.
 - Scraped reference media stays under `runs/<run_id>/refs/` and is never published.
+- Attention-corpus data stays under `corpus/data/` (gitignored). Monid calls always send `maxCost: 0` and go through `harness/corpus/monid.py`, which enforces the free tier's limits. Never log in, use cookies or use the owner's accounts for collection. See `PRIVACY.md`.
 
 ## How to work
 
