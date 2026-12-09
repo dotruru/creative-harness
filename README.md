@@ -17,8 +17,9 @@ This is a design plus a partial build. Read it as "here is the whole system, and
 | 3 | Embeddings (OpenCLIP, DreamSim, DINOv2) and taste scores | done |
 | 4 | Band calibration (the sweet spot) and Eval 1 | done |
 | 5–14 | Intake and reference collection, planner tree, exploration, critic panel, selection, render, video checks, revision loop, viewer, blind-vote eval | planned |
+| – | Attention corpus: Monid collection, store, creator-relative outcome (`harness/corpus/`) | done |
 
-The 39 fast tests pass offline (`HARNESS_FAKE=1`), and the 4 slow tests download the real embedding models and pass on Apple Silicon (`mps`).
+The 116 fast tests pass offline (`HARNESS_FAKE=1`), and the 4 slow tests download the real embedding models and pass on Apple Silicon (`mps`).
 
 ## Read in this order
 
