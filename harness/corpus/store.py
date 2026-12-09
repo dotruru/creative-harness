@@ -150,6 +150,10 @@ class Store:
                                       where i.icp=? order by v.first_seen_at, v.video_id""", (icp,))
         return [dict(r) for r in rows]
 
+    def video(self, video_id: str) -> dict | None:
+        r = self.db.execute("select * from videos where video_id=?", (video_id,)).fetchone()
+        return dict(r) if r else None
+
     def creator_videos(self, creator_id: str) -> list[dict]:
         return [dict(r) for r in self.db.execute(
             "select * from videos where creator_id=? order by posted_at", (creator_id,))]
