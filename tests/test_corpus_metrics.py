@@ -11,9 +11,9 @@ T0 = datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
 
 
-def put(store, vid, views, likes, posted, collected=NOW, handle="fake_creator_01", icp=None):
+def put(store, vid, views, likes, posted, collected=NOW, handle="fake_creator_01", topic=None):
     store.add_video({"video_id": vid, "handle": handle, "url": "u", "caption": "c", "duration_s": 30,
-                     "posted_at": iso(posted)}, collected, icp=icp, query="q" if icp else None)
+                     "posted_at": iso(posted)}, collected, topic=topic, query="q" if topic else None)
     store.add_snapshot(vid, collected, {"views": views, "likes": likes, "comments": 0, "shares": 0}, "creator_feed")
 
 
@@ -32,7 +32,7 @@ def test_log_ratio_is_zero_at_the_median_and_smoothed_at_zero():
 
 
 def test_outcome_is_relative_to_the_creators_other_videos(store):
-    put(store, "focal", 20000, 2000, NOW - timedelta(days=10), icp="food")
+    put(store, "focal", 20000, 2000, NOW - timedelta(days=10), topic="food")
     o = outcome(store, "focal")
     # baseline = medians of b0..b3: views (99, 1000, 2000, 3000) -> 1500, likes (9, 100, 150, 300) -> 125
     assert o["baseline_n"] == 4 and o["baseline_views"] == 1500 and o["baseline_likes"] == 125
@@ -54,13 +54,13 @@ def test_no_outcome_without_enough_baseline_videos(tmp_path):
 
 def test_baseline_skips_videos_too_young_to_have_settled(store):
     put(store, "young", 5, 0, NOW - timedelta(hours=6))
-    put(store, "focal", 1500, 125, NOW - timedelta(days=10), icp="food")
+    put(store, "focal", 1500, 125, NOW - timedelta(days=10), topic="food")
     assert outcome(store, "focal")["baseline_n"] == 4
 
 
 def test_at_day_uses_the_first_snapshot_at_or_after_that_age(store):
     posted = NOW - timedelta(days=10)
-    put(store, "focal", 300, 30, posted, collected=posted + timedelta(days=1), icp="food")
+    put(store, "focal", 300, 30, posted, collected=posted + timedelta(days=1), topic="food")
     store.add_snapshot("focal", posted + timedelta(days=3, hours=2), {"views": 900, "likes": 90}, "creator_feed")
     store.add_snapshot("focal", posted + timedelta(days=7, hours=5), {"views": 1500, "likes": 125}, "creator_feed")
     d3 = outcome(store, "focal", at_day=3)
@@ -71,7 +71,7 @@ def test_at_day_uses_the_first_snapshot_at_or_after_that_age(store):
 
 
 def test_outcome_carries_followers_as_a_covariate(store):
-    put(store, "focal", 1500, 125, NOW - timedelta(days=10), icp="food")
+    put(store, "focal", 1500, 125, NOW - timedelta(days=10), topic="food")
     cid = store.creator_id("fake_creator_01")
     store.add_creator_snapshot(cid, NOW, {"followers": 4321})
     assert outcome(store, "focal")["followers"] == 4321

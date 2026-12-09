@@ -1,11 +1,19 @@
-# Starter audience segments (ICPs) for the attention study.
+# Topics for the exploratory observational corpus of the attention study.
 #
-# Each ICP is sampled through several TikTok searches on Monid's free endpoint. Searches are
+# These are content topics, not audiences: a logged-out search shows what is posted about a
+# topic, not what any particular audience sees. Audience segments come from consenting
+# participants' own feeds (`python -m harness.corpus import-audience`), kept apart from this.
+#
+# Wave 1 of the study holds the topic constant (food) and varies the audience, so food is
+# sampled deeper: `weight` is how many queries it runs per search round and how many creators
+# it takes per creator cycle, relative to the other topics.
+#
+# Each topic is sampled through several TikTok searches on Monid's free endpoint. Searches are
 # newest-first (date-posted) inside a rolling window, never most-liked: most-liked returns only
 # the winners, and a sample of winners makes anything they share look like a cause
 # (survivorship bias; see the docstring in harness/corpus/collect.py).
 #
-# Edit freely: add an ICP, change queries. Keep queries plain, the way a viewer would search.
+# Edit freely: add a topic, change queries. Keep queries plain, the way a viewer would search.
 
 defaults:
   platform: tiktok
@@ -13,8 +21,9 @@ defaults:
   posted_within: this-week    # rolling 7 days ending now
   limit: 20                   # Monid's maximum per search call
   max_duration_s: 90          # short video only; longer results are skipped
+  weight: 1
 
-icps:
+topics:
   skincare:
     description: People building or fixing a skincare routine
     queries:
@@ -48,9 +57,18 @@ icps:
       - saving money tips
 
   food:
-    description: Home cooks looking for quick, easy meals
+    description: Home cooking and food videos (the wave 1 topic)
+    weight: 3
     queries:
       - easy recipe
       - quick dinner ideas
       - meal prep
       - healthy breakfast
+      - one pot meal
+      - air fryer recipe
+      - cheap meals
+      - pasta recipe
+      - high protein meals
+      - baking for beginners
+      - family dinner ideas
+      - lunch ideas for work

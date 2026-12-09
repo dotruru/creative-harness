@@ -13,7 +13,7 @@ Why creator-relative: raw views mostly measure reach. Follower count was the str
 in every observational study that included it (Ling et al. 2021, https://arxiv.org/abs/2111.02452;
 Paekivi & Karjus, where log followers had beta = 0.50 on likes), so comparing a video with its own
 creator's baseline, the within-creator design those studies recommend, removes audience size and
-much of the account-level variance. The attention-study notes (DATA-ACCESS.md, "Is a per-ICP
+much of the account-level variance. The attention-study notes (DATA-ACCESS.md, "Is a per-topic
 corpus feasible?", and LITERATURE.md, "Pitfalls") set this as the field outcome.
 
 Why it is still not attention:

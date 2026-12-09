@@ -1,20 +1,21 @@
 # Privacy notice: the attention corpus
 
-Creative Harness includes a small, continuous research study of what holds attention in short video for different audiences. This notice explains what that study collects about public videos and their creators, why it is allowed, and how to have your data removed. It covers the code in `harness/corpus/` and the data it writes to `corpus/data/`.
+Creative Harness includes a small, continuous research study of what holds attention in short video for different audiences. This notice explains what that study collects about public videos, their creators and the people who take part, why it is allowed, and how to have your data removed. It covers the code in `harness/corpus/` and the data it writes to `corpus/data/`.
 
-This is a non-commercial research project run by one person (GitHub: [dotruru](https://github.com/dotruru)). It is not legal advice to anyone else running the code.
+This is a non-commercial research project run by one person (GitHub: [dotruru](https://github.com/dotruru)). The study and its corpus are separate from any commercial venture, client work or job-application material, and its findings are published openly. This notice is not legal advice to anyone else running the code.
 
 ## What is collected
 
-For each audience segment in `corpus/icps.yaml`, the study runs a few public TikTok searches, newest first, through [Monid](https://monid.ai)'s free endpoints, and then looks at the creators those searches find. It stores:
+For each content topic in `corpus/topics.yaml` (food, skincare, fitness and so on), the study runs a few public TikTok searches, newest first, through [Monid](https://monid.ai)'s free endpoints, and then looks at the creators those searches find. It stores:
 
-- **About each video:** the video id, its public page URL, the caption, the duration, when it was posted, and its public counts (views, likes, comments, shares). Counts are stored again each time they are re-checked (about 1, 3 and 7 days after posting), each with the time it was collected.
+- **About each video:** the numeric video id (which is also what TikTok's official embed player takes), the caption, the duration, when it was posted, when it was collected, and its public counts (views, likes, comments, shares). Page URLs are not stored, because they contain the creator's handle. Counts are stored again each time they are re-checked (about 1, 3 and 7 days after posting), each with the time it was collected.
 - **About each creator:** the handle, the follower, following, post and total-like counts from the public profile, and whether the account is verified. The creator's latest videos are collected the same way as above, to give each creator a baseline.
 - **Which search found each video** and when.
+- **Links from participants' own feeds.** In the lab part of the study, consenting participants may paste links to public videos they saw in their own feed. Only the video id, the creator (handled as above), the participant's audience segment (for example "food, 18–24"), a batch label and the submission time are kept, in a table separate from the search-collected videos. Participant or Prolific ids, names and any free text are never stored with them.
 
 It does **not** store display names, bios, profile pictures, thumbnails, comments, commenter names, or anything about viewers. It does not download video files. (If a later step downloads videos for analysis, they will stay on local disk only, under the same rules, and be deleted once the computed features are stored.)
 
-Creator handles are pseudonymised: every table keys creators by a salted hash, and the handle itself is kept in one local table only because collection needs it to look the creator up again. The salt never leaves the machine.
+Creator handles are stored separately and pseudonymised: every table keys creators by a salted hash, and the handle itself is kept in one local table only because collection needs it to look the creator up again. The salt never leaves the machine.
 
 ## No logins, no accounts
 
@@ -27,7 +28,11 @@ Everything is public data that anyone can see without logging in. The study neve
 
 ## No redistribution
 
-The collected data lives in `corpus/data/`, which is gitignored and never committed, published or shared. Video files are never redistributed. Anything released from the study (tables, figures, papers) contains only video ids, computed features, scores and aggregates, with creator handles and page URLs removed.
+The collected data lives in `corpus/data/`, which is gitignored and never committed, published or shared. Video files are never redistributed.
+
+Anything released from the study (tables, figures, papers) contains **video ids only**, never handles, page URLs or captions, together with a pseudonymous creator key, timings, counts, computed features, scores and aggregates (`python -m harness.corpus export`). A TikTok video id still resolves publicly to the video and its creator; releasing the id adds nothing that is not already public, and it lets anyone check the data against the source. When a creator opts out, their videos are deleted and drop out of every later release.
+
+When videos are shown to participants, they are played through TikTok's official embed player (`https://www.tiktok.com/player/v1/<id>`), so TikTok serves each video as its creator published it. The study never re-hosts or streams its own copies. TikTok receives participants' IP address and device data when the player loads, and the consent text says so.
 
 ## Faces and identity
 

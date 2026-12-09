@@ -1,6 +1,6 @@
 # Creative Harness
 
-A Python engine that turns a brief + ICP into one finished piece of content plus a full decision trace. Every creative option is scored for familiarity, novelty and returning novelty against reference media the ICP has actually seen, judged by a multi-family critic panel, and shown in a static viewer.
+A Python engine that turns a brief + audience segment into one finished piece of content plus a full decision trace. Every creative option is scored for familiarity, novelty and returning novelty against reference media the audience has actually seen, judged by a multi-family critic panel, and shown in a static viewer.
 
 ## Read first
 
