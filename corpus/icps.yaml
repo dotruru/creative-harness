@@ -1,0 +1,56 @@
+# Starter audience segments (ICPs) for the attention study.
+#
+# Each ICP is sampled through several TikTok searches on Monid's free endpoint. Searches are
+# newest-first (date-posted) inside a rolling window, never most-liked: most-liked returns only
+# the winners, and a sample of winners makes anything they share look like a cause
+# (survivorship bias; see the docstring in harness/corpus/collect.py).
+#
+# Edit freely: add an ICP, change queries. Keep queries plain, the way a viewer would search.
+
+defaults:
+  platform: tiktok
+  sort_by: date-posted        # newest first; never most-liked
+  posted_within: this-week    # rolling 7 days ending now
+  limit: 20                   # Monid's maximum per search call
+  max_duration_s: 90          # short video only; longer results are skipped
+
+icps:
+  skincare:
+    description: People building or fixing a skincare routine
+    queries:
+      - skincare routine
+      - acne skincare tips
+      - skincare for beginners
+      - moisturiser review
+
+  devtools:
+    description: Software developers looking for tools and workflow tips
+    queries:
+      - developer tools
+      - coding tips
+      - vscode extensions
+      - terminal productivity
+
+  fitness:
+    description: People training at home or in the gym
+    queries:
+      - home workout
+      - gym tips for beginners
+      - strength training
+      - running tips
+
+  personal_finance:
+    description: Young adults learning to budget, save and invest
+    queries:
+      - personal finance tips
+      - budgeting tips
+      - investing for beginners
+      - saving money tips
+
+  food:
+    description: Home cooks looking for quick, easy meals
+    queries:
+      - easy recipe
+      - quick dinner ideas
+      - meal prep
+      - healthy breakfast
