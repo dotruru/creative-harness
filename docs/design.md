@@ -10,7 +10,7 @@ The harness takes a brief and an ICP and returns one finished piece of content p
 
 **Why it is built this way:** 36 Labs frames creativity as a tree of decisions and says models are bad at navigating it and explaining why. So the tree and its reasons are the product, the content is the proof, and the evals show it beats a plain prompt.
 
-**Who it serves:** 36 Labs (work sample / interview) and anyone judging the work. Both are served by visible reasoning and checkable results.
+**Who it serves (updated Dec 2026):** this is now a non-commercial research project: an open study of what holds human attention in short video (see `docs/study/`). Its first audience is anyone who wants to check or reuse the method, which is why the reasoning is visible and the results can be checked. The original framing as a hackathon work sample is history, not the purpose.
 
 ## Goals, non-goals and anti-goals
 

@@ -1,0 +1,25 @@
+=== Simulated wave 1 (seed 20260120, true b_fam = 0.3) ===
+Recruited 123 (60 segment A, 63 segment B); excluded 13 (11%); analysable 110
+Videos seen per analysable person in 8 min: median 34 (IQR 27-43)
+Trials: 4131 logged, 254 excluded at trial level (6.1%), 3877 analysed; stay-past-3s rate 0.52
+Viewers per video per segment: median 24
+Wrote analysis/simulated_wave1.csv for analysis/confirmatory.R
+
+--- H1 confirmatory model: stay3 ~ viewer * d + viewer * pool + pos_z + logdur_z
+    random: participant (1 + d + pool), video (1 + viewer)
+  VB-GLMM  H1a manipulation check (viewer x pool): b = 0.932, posterior SD 0.154, 90% interval [0.678, 1.185], one-sided p ~ 0.0000
+  VB-GLMM  H1b theory test (viewer x d): b = -0.022, posterior SD 0.077, 90% interval [-0.150, 0.105], one-sided p ~ 0.6133
+  H1b decision rule on VB interval: EQUIVALENT to zero within +-0.3 (TOST)
+  VB variance-component SDs: {'pid': 1.16, 'pid_d': 0.3, 'pid_pool': 0.39, 'vid': 0.96, 'vid_viewer': 0.34}
+  GLM two-way cluster-robust (population-averaged): viewer:d = 0.000 (SE 0.079), one-sided p = 0.4991
+  GEE clustered on participant only (anticonservative): viewer:d = 0.003 (SE 0.073), one-sided p = 0.4823
+  min-F' (conservative): by-participant t = -0.17, by-video t = -0.16, one-sided p = 1.0000
+
+--- H5 secondary model: stay3 ~ simprev_z + meansim_z + pos_z + logdur_z, random: participant (1 + simprev_z), video (1)
+  true b_h5 per analysed SD ~ -0.189; VB estimate -0.253 (SD 0.040), two-sided p ~ 0.0000, n = 3564 trials
+
+(fit time 4.3 s)
+
+=== Calibration: 100 simulated waves per condition, one-sided alpha = .05 ===
+true b = 0.0: type-I error: vb 0.09, glm2 0.04, gee 0.06, minf 0.00 | VB mean estimate 0.007, empirical SD of estimates 0.092 vs mean VB posterior SD 0.078 (375 s)
+true b = 0.3: power: vb 0.93, glm2 0.89, gee 0.90, minf 0.74 | VB mean estimate 0.296, empirical SD of estimates 0.105 vs mean VB posterior SD 0.079 (447 s)
