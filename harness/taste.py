@@ -1,7 +1,17 @@
-"""Taste maths: familiarity, novelty, returning novelty. numpy only, no LLM anywhere in here.
+"""Taste maths: familiarity, novelty, returning novelty, and the band ("sweet spot"). numpy only,
+no LLM anywhere in here.
 
 Each score is a distance in embedding space between a candidate and a reference set the
 audience has actually seen. Sources for each method are in docs/research.md (Blocks 1-3).
+
+The band: every study in research.md finds an inverted U for liking against novelty (Montoya
+et al. 2017 for exposure; Berlyne's Wundt curve, https://frontiersin.org/articles/10.3389/fnhum.2016.00536/full;
+Chmiel & Schubert's review of 57 music-preference studies; Askin & Mauskapf 2017's "optimal
+differentiation"; Minegishi & Shimojo 2026 for images), but none gives a peak that can be reused
+(research.md, "Questions to settle", 3). So the band is set from the audience's own data:
+from the 75th percentile of held-out feed novelty to the 25th percentile of off-topic novelty.
+Those percentiles and the linear fall-off are this project's proposal (docs/design.md,
+"Sweet spot") and are untested against human preference.
 """
 from __future__ import annotations
 
@@ -78,3 +88,49 @@ def score_candidate(x_by_kind: dict[str, np.ndarray], refs: dict[str, dict[str, 
         N, F = refs[kind]["now"], refs[kind]["formative"]
         out[kind] = {"familiarity": familiarity(x, N), "novelty": novelty(x, N), "returning": returning(x, F, N)}
     return out
+
+
+def holdout_split(N: np.ndarray, holdout: float = 0.2, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Seeded shuffle of N into (train, heldout); train has round(len(N) * (1 - holdout)) rows.
+    With two or more rows, both parts keep at least one."""
+    N = np.atleast_2d(np.asarray(N, dtype=float))
+    n = len(N)
+    n_train = int(round(n * (1 - holdout)))
+    if n >= 2:
+        n_train = min(max(n_train, 1), n - 1)
+    idx = np.random.default_rng(seed).permutation(n)
+    return N[idx[:n_train]], N[idx[n_train:]]
+
+
+def calibrate_band(N: np.ndarray, far: np.ndarray, holdout: float = 0.2,
+                   seed: int = 0) -> tuple[float, float, np.ndarray]:
+    """(low, high, N_train). low = 75th pct of held-out novelty vs N_train ("typical"),
+    high = 25th pct of off-topic novelty vs N_train ("far"). If low >= high the two edges are
+    set to their midpoint -/+ 0.01; the caller logs that.
+
+    Percentiles from held-out data, not a fixed number, because the research gives no reusable
+    peak (research.md, Questions to settle 3). This rule is a proposal (design.md, Sweet spot).
+    """
+    N_train, held = holdout_split(N, holdout, seed)
+    typical = [novelty(x, N_train) for x in held]
+    far_nov = [novelty(x, N_train) for x in np.atleast_2d(far)]
+    low = float(np.percentile(typical, config.BAND_TYPICAL_PCT))
+    high = float(np.percentile(far_nov, config.BAND_FAR_PCT))
+    if low >= high:
+        mid = (low + high) / 2
+        low, high = mid - 0.01, mid + 0.01
+    return low, high, N_train
+
+
+def band_fit(nov: float, low: float, high: float) -> float:
+    """1 inside [low, high]; outside, falls linearly to 0 at one band width from the nearer edge.
+
+    A plateau rather than a single peak, since the inverted U is found everywhere but its peak
+    is not known for any one audience. The shape is this project's proposal (design.md).
+    A zero-width band counts as width 0.02, the same floor calibrate_band uses.
+    """
+    if low <= nov <= high:
+        return 1.0
+    width = max(high - low, 0.02)
+    dist = low - nov if nov < low else nov - high
+    return float(max(0.0, 1.0 - dist / width))
