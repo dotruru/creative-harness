@@ -195,7 +195,7 @@ The two reference sets at the top are the whole bridge from human to machine: fa
 
 1. **What stands in for "what this audience has seen"?** Every block depends on it. Candidates: the brief's examples, a scrape of current posts in the category, chart data. Askin used the previous year's charts.
 2. **Which embedding, and per which dimension?** One CLIP distance mixes subject, style, colour and layout. Optimal differentiation may mean familiar on most dimensions, new on one or two.
-3. **Where is the sweet spot for this category?** Every study finds an inverted-U, none gives a peak we can reuse. It may need a quick human calibration (a few people ranking a handful of candidates).
+3. **Where is the sweet spot for this category?** Several studies find an inverted-U (Montoya for repeated exposure, the Frontiers 2016 study for complexity, Askin for typicality, Minegishi for distance from typical images), but none gives a peak we can reuse. It may need a quick human calibration (a few people ranking a handful of candidates).
 4. **How to define the formative-years set for a given audience?** Reminiscence-bump ages are known; the right content window for short-form video isn't.
 5. **What is the critic allowed to decide?** Evidence says: compare candidates rather than score them alone, use it to catch failures, and don't let one reward model's bias become the house style.
 6. **Video, not stills.** Most taste evidence is on images and songs. Hook timing and audio need their own measures.

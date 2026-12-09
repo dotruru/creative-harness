@@ -4,16 +4,22 @@ no LLM anywhere in here.
 Each score is a distance in embedding space between a candidate and a reference set the
 audience has actually seen. Sources for each method are in docs/research.md (Blocks 1-3).
 
-The band: every study in research.md finds an inverted U for liking against novelty (Montoya
-et al. 2017 for exposure; Berlyne's Wundt curve, https://frontiersin.org/articles/10.3389/fnhum.2016.00536/full;
-Chmiel & Schubert's review of 57 music-preference studies; Askin & Mauskapf 2017's "optimal
-differentiation"; Minegishi & Shimojo 2026 for images), but none gives a peak that can be reused
-(research.md, "Questions to settle", 3). So the band is set from the audience's own data:
-from the 75th percentile of held-out feed novelty to the 25th percentile of off-topic novelty.
-Those percentiles and the linear fall-off are this project's proposal (docs/design.md,
-"Sweet spot") and are untested against human preference.
+The band: several studies in research.md find an inverted U, each varying something different.
+Montoya et al. 2017 (meta-analysis of 268 curves): liking against repeated exposure, not novelty.
+Berlyne's Wundt curve: pleasure against arousal potential (novelty, complexity, uncertainty);
+the Frontiers 2016 study (https://frontiersin.org/articles/10.3389/fnhum.2016.00536/full) found it
+for complexity against beauty after controlling for familiarity. Chmiel & Schubert's review of 57
+music-preference studies: only two fully incompatible with an inverted U. Askin & Mauskapf 2017:
+chart success against typicality relative to the previous year's charts. Minegishi & Shimojo 2026:
+liking against 1 - cosine to a mean image vector (R^2 0.55-0.61). None of them gives a peak that
+can be reused (research.md, "Questions to settle", 3). So the band is set from the audience's own
+data: from the 75th percentile of held-out feed novelty to the 25th percentile of off-topic
+novelty. Applying these curves to embedding novelty, the percentiles and the linear fall-off are
+this project's proposal (docs/design.md, "Sweet spot") and are untested against human preference.
 """
 from __future__ import annotations
+
+from typing import NamedTuple
 
 import numpy as np
 
@@ -102,33 +108,59 @@ def holdout_split(N: np.ndarray, holdout: float = 0.2, seed: int = 0) -> tuple[n
     return N[idx[:n_train]], N[idx[n_train:]]
 
 
-def calibrate_band(N: np.ndarray, far: np.ndarray, holdout: float = 0.2,
-                   seed: int = 0) -> tuple[float, float, np.ndarray]:
-    """(low, high, N_train). low = 75th pct of held-out novelty vs N_train ("typical"),
-    high = 25th pct of off-topic novelty vs N_train ("far"). If low >= high the two edges are
-    set to their midpoint -/+ 0.01; the caller logs that.
+class Band(NamedTuple):
+    low: float
+    high: float
+    N_train: np.ndarray
+    collapsed: bool  # True when low >= high and the edges were reset to midpoint -/+ 0.01
+
+
+def check_calibration_sets(N: np.ndarray, far: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """2-D float arrays, or ValueError naming the counts: N needs 2+ rows (one to hold out),
+    far needs 1+."""
+    N, far = np.atleast_2d(np.asarray(N, dtype=float)), np.atleast_2d(np.asarray(far, dtype=float))
+    n_N, n_far = (len(N) if N.size else 0), (len(far) if far.size else 0)
+    if n_N < 2 or n_far < 1:
+        raise ValueError(f"band calibration needs at least 2 feed items and 1 off-topic item; "
+                         f"got {n_N} feed and {n_far} off-topic")
+    return N, far
+
+
+def calibrate_band(N: np.ndarray, far: np.ndarray, holdout: float = 0.2, seed: int = 0) -> Band:
+    """Band(low, high, N_train, collapsed). low = 75th pct of held-out novelty vs N_train
+    ("typical"), high = 25th pct of off-topic novelty vs N_train ("far"). The centroid comes from
+    N_train only. If low >= high the edges are set to their midpoint -/+ 0.01 and collapsed=True,
+    so the caller can log it: a collapsed band scores almost everything 0.
 
     Percentiles from held-out data, not a fixed number, because the research gives no reusable
     peak (research.md, Questions to settle 3). This rule is a proposal (design.md, Sweet spot).
     """
+    N, far = check_calibration_sets(N, far)
     N_train, held = holdout_split(N, holdout, seed)
     typical = [novelty(x, N_train) for x in held]
-    far_nov = [novelty(x, N_train) for x in np.atleast_2d(far)]
+    far_nov = [novelty(x, N_train) for x in far]
     low = float(np.percentile(typical, config.BAND_TYPICAL_PCT))
     high = float(np.percentile(far_nov, config.BAND_FAR_PCT))
-    if low >= high:
+    collapsed = low >= high
+    if collapsed:
         mid = (low + high) / 2
         low, high = mid - 0.01, mid + 0.01
-    return low, high, N_train
+    return Band(low, high, N_train, collapsed)
 
 
 def band_fit(nov: float, low: float, high: float) -> float:
     """1 inside [low, high]; outside, falls linearly to 0 at one band width from the nearer edge.
 
-    A plateau rather than a single peak, since the inverted U is found everywhere but its peak
-    is not known for any one audience. The shape is this project's proposal (design.md).
-    A zero-width band counts as width 0.02, the same floor calibrate_band uses.
+    A plateau rather than a single peak, since the inverted U recurs but its peak is not known for
+    any one audience. The shape is this project's proposal (design.md). For the fall-off the width
+    is max(high - low, 0.02): a band narrower than 0.02 falls to 0 within 0.02 of its edge. 0.02 is
+    also the width calibrate_band gives a collapsed band. ValueError if low > high or nov is not
+    finite.
     """
+    if not np.isfinite(nov):
+        raise ValueError(f"novelty must be finite, got {nov}")
+    if low > high:
+        raise ValueError(f"band low edge {low} is above high edge {high}")
     if low <= nov <= high:
         return 1.0
     width = max(high - low, 0.02)

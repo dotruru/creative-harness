@@ -18,7 +18,7 @@ This is a design plus a partial build. Read it as "here is the whole system, and
 | 4 | Band calibration (the sweet spot) and Eval 1 | done |
 | 5–14 | Intake and reference collection, planner tree, exploration, critic panel, selection, render, video checks, revision loop, viewer, blind-vote eval | planned |
 
-The 29 fast tests pass offline (`HARNESS_FAKE=1`), and the 4 slow tests download the real embedding models and pass on Apple Silicon (`mps`).
+The 39 fast tests pass offline (`HARNESS_FAKE=1`), and the 4 slow tests download the real embedding models and pass on Apple Silicon (`mps`).
 
 ## Read in this order
 
@@ -40,8 +40,8 @@ Every component is built on published work. The full review is in [`docs/researc
 
 **The sweet spot** (`harness/taste.py`, `harness/evals.py`)
 
-- Every study above finds an inverted U, and so does a [review of 57 music-preference studies over 115 years](https://researchers.westernsydney.edu.au/en/publications/back-to-the-inverted-u-for-music-preference-a-review-of-the-liter/) (Chmiel & Schubert), where only two were fully incompatible with it. None of them gives a peak that can be reused for a new audience, so the harness sets the band from the audience's own data: from the 75th percentile of novelty for held-out items of their feed to the 25th percentile for off-topic images. Band fit is 1 inside the band and falls linearly to 0 one band width outside. The percentiles and the fall-off are my proposal and are untested against human preference.
-- *Eval 1* checks that held-out items from the feed score as more familiar than off-topic images. Holding data out of what the scorer is built from follows the [harness survey's advice to use held-out tasks](https://arxiv.org/pdf/2610.40191); the eval itself is part of my proposed eval plan in research.md, not taken from one paper.
+- Several of the studies above find an inverted U, each for a different variable: Montoya et al. for liking against repeated exposure (not novelty), the [Frontiers 2016 study](https://frontiersin.org/articles/10.3389/fnhum.2016.00536/full) for beauty against complexity after controlling for familiarity, Askin & Mauskapf for chart success against typicality, and Minegishi & Shimojo for liking against distance from a mean image vector. A [review of 57 music-preference studies over 115 years](https://researchers.westernsydney.edu.au/en/publications/back-to-the-inverted-u-for-music-preference-a-review-of-the-liter/) (Chmiel & Schubert) found only two fully incompatible with it. None of them gives a peak that can be reused for a new audience, so the harness sets the band from the audience's own data: from the 75th percentile of novelty for held-out items of their feed to the 25th percentile for off-topic images. Band fit is 1 inside the band and falls linearly to 0 one band width outside, and a band that collapses is flagged so the run can log it. Applying these curves to embedding novelty, the percentiles and the fall-off are my proposal and are untested against human preference. The low side barely penalises copying the feed: on the test data the most typical feed item still scores 0.84, and an exact copy of the feed's average scores 0.74.
+- *Eval 1* checks that held-out items from the feed score as more familiar, and less novel, than off-topic images, and reports the share of pairs that come out the right way round. Keeping evaluation separate from what is being evaluated is in the spirit of the [harness survey's advice to separate internal critics from external evaluators](https://arxiv.org/pdf/2610.40191). The eval itself is part of my proposed eval plan in research.md, not taken from one paper, and familiarity as the mean cosine to the 5 nearest feed items is my own formula.
 
 **Measuring** (`harness/embed.py`)
 
