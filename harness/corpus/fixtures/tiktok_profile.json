@@ -1,0 +1,41 @@
+{
+ "runId": "01FAKEPROFILE000000000000001",
+ "provider": "sft",
+ "endpoint": "/free/tiktok/profile",
+ "tenantId": "main",
+ "status": "COMPLETED",
+ "output": {
+  "handle": "fake_creator_01",
+  "displayName": "Fake Creator 01",
+  "bio": "Invented account for tests",
+  "followers": 48200,
+  "following": 311,
+  "posts": 214,
+  "verified": false,
+  "private": false,
+  "avatarUrl": "https://example.invalid/avatar/fake_creator_01.jpeg",
+  "url": "https://www.tiktok.com/@fake_creator_01",
+  "likes": 1830000
+ },
+ "providerResponse": {
+  "httpStatus": 200
+ },
+ "price": {
+  "type": "PER_CALL",
+  "amount": {
+   "value": 0,
+   "currency": "USD"
+  }
+ },
+ "billing": {
+  "reportedCost": {
+   "currency": "USD",
+   "value": 0,
+   "unit": "MICRO_DOLLAR"
+  }
+ },
+ "resultCount": 1,
+ "billedUnits": 1,
+ "createdAt": "2026-12-09T21:02:00.000Z",
+ "completedAt": "2026-12-09T21:02:16.000Z"
+}

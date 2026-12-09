@@ -27,7 +27,10 @@ dependencies = [
 dev = ["pytest"]
 
 [tool.setuptools]
-packages = ["harness"]
+packages = ["harness", "harness.corpus"]
+
+[tool.setuptools.package-data]
+"harness.corpus" = ["fixtures/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

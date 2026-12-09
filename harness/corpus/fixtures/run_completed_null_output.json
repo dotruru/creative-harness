@@ -1,0 +1,29 @@
+{
+ "runId": "01FAKENULLOUTPUT000000000001",
+ "provider": "sft",
+ "endpoint": "/free/tiktok/search",
+ "tenantId": "main",
+ "status": "COMPLETED",
+ "output": null,
+ "providerResponse": {
+  "httpStatus": 500
+ },
+ "price": {
+  "type": "PER_CALL",
+  "amount": {
+   "value": 0,
+   "currency": "USD"
+  }
+ },
+ "billing": {
+  "reportedCost": {
+   "currency": "USD",
+   "value": 0,
+   "unit": "MICRO_DOLLAR"
+  }
+ },
+ "resultCount": 0,
+ "billedUnits": 0,
+ "createdAt": "2026-12-09T21:03:00.000Z",
+ "completedAt": "2026-12-09T21:03:40.000Z"
+}

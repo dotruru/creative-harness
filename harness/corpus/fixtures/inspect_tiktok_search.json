@@ -1,0 +1,74 @@
+{
+ "provider": "sft",
+ "providerName": "Simple Free Tools",
+ "endpoint": "/free/tiktok/search",
+ "description": "Search TikTok videos for free.",
+ "summary": "Returns up to 20 videos, by relevance unless sortBy says otherwise (most-liked or date-posted), each with id, url, author, text, likes, comments, shares, views, durationSeconds, postedAt and thumbnailUrl. postedWithin keeps a rolling window that ends now (the past 24 hours up to the past 180 days), not a calendar period. No match answers 404. Free, with a shared daily limit per workspace.",
+ "method": "POST",
+ "input": {
+  "body": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "type": "object",
+   "properties": {
+    "query": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "What to search TikTok videos for. Example: 'space telescope'."
+    },
+    "limit": {
+     "default": 10,
+     "description": "Most items to return (1-20). Defaults to 10.",
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 20
+    },
+    "postedWithin": {
+     "description": "Only videos posted within a rolling window that ends now, not a calendar day, week or month: yesterday = the past 24 hours, this-week = the past 7 days, this-month = the past 30 days, last-3-months = the past 90 days, last-6-months = the past 180 days. For a calendar period (posted yesterday, this month's top), take the window that covers it and filter on postedAt. Omit for any time.",
+     "type": "string",
+     "enum": [
+      "yesterday",
+      "this-week",
+      "this-month",
+      "last-3-months",
+      "last-6-months"
+     ]
+    },
+    "sortBy": {
+     "description": "Order of the videos: relevance (default), most-liked or date-posted (newest first).",
+     "type": "string",
+     "enum": [
+      "relevance",
+      "most-liked",
+      "date-posted"
+     ]
+    }
+   },
+   "required": [
+    "query"
+   ],
+   "additionalProperties": false
+  },
+  "bodyType": "json"
+ },
+ "price": {
+  "type": "PER_CALL",
+  "amount": {
+   "value": 0,
+   "currency": "USD"
+  }
+ },
+ "docUrl": "",
+ "notes": [],
+ "offer": {
+  "label": "Free tier",
+  "limits": "50/hour, 200/day shared by the instagram, youtube, tiktok, x, reddit and linkedin tools; 300/day shared by every sft endpoint. Per workspace. Public data only: a private, deleted or unavailable target is a 404."
+ },
+ "tags": [
+  "free"
+ ],
+ "categories": [
+  "sft",
+  "tiktok"
+ ]
+}

@@ -1,0 +1,353 @@
+{
+ "runId": "01FAKESEARCH0000000000000001",
+ "provider": "sft",
+ "endpoint": "/free/tiktok/search",
+ "tenantId": "main",
+ "status": "COMPLETED",
+ "output": {
+  "query": "fixture query",
+  "videos": [
+   {
+    "id": "7717300000000000000",
+    "url": "https://www.tiktok.com/@fake_creator_01/video/7717300000000000000",
+    "author": {
+     "handle": "fake_creator_01",
+     "displayName": "Fake Creator 01"
+    },
+    "text": "3 things I wish I knew sooner #fyp",
+    "likes": 12357,
+    "comments": 93,
+    "shares": 719,
+    "views": 207744,
+    "durationSeconds": 58,
+    "postedAt": "2026-12-09T20:23:37.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000000000.jpeg"
+   },
+   {
+    "id": "7717300000000007919",
+    "url": "https://www.tiktok.com/@fake_creator_02/video/7717300000000007919",
+    "author": {
+     "handle": "fake_creator_02",
+     "displayName": "Fake Creator 02"
+    },
+    "text": "Day 12 of trying this every morning #fyp",
+    "likes": 6334,
+    "comments": 127,
+    "shares": 103,
+    "views": 152744,
+    "durationSeconds": 9,
+    "postedAt": "2026-12-09T19:05:35.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000007919.jpeg"
+   },
+   {
+    "id": "7717300000000015838",
+    "url": "https://www.tiktok.com/@fake_creator_03/video/7717300000000015838",
+    "author": {
+     "handle": "fake_creator_03",
+     "displayName": "Fake Creator 03"
+    },
+    "text": "POV: you finally get it right #fyp",
+    "likes": 12,
+    "comments": 0,
+    "shares": 0,
+    "views": 161,
+    "durationSeconds": 62,
+    "postedAt": "2026-12-09T18:03:36.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000015838.jpeg"
+   },
+   {
+    "id": "7717300000000023757",
+    "url": "https://www.tiktok.com/@fake_creator_04/video/7717300000000023757",
+    "author": {
+     "handle": "fake_creator_04",
+     "displayName": "Fake Creator 04"
+    },
+    "text": "3 things I wish I knew sooner #fyp",
+    "likes": 287,
+    "comments": 7,
+    "shares": 6,
+    "views": 2445,
+    "durationSeconds": 121,
+    "postedAt": "2026-12-09T17:26:09.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000023757.jpeg"
+   },
+   {
+    "id": "7717300000000031676",
+    "url": "https://www.tiktok.com/@fake_creator_05/video/7717300000000031676",
+    "author": {
+     "handle": "fake_creator_05",
+     "displayName": "Fake Creator 05"
+    },
+    "text": "Storytime: how this went wrong #fyp",
+    "likes": 13,
+    "comments": 0,
+    "shares": 0,
+    "views": 258,
+    "durationSeconds": 88,
+    "postedAt": "2026-12-09T16:40:12.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000031676.jpeg"
+   },
+   {
+    "id": "7717300000000039595",
+    "url": "https://www.tiktok.com/@fake_creator_06/video/7717300000000039595",
+    "author": {
+     "handle": "fake_creator_06",
+     "displayName": "Fake Creator 06"
+    },
+    "text": "The 30 second version #fyp",
+    "likes": 19,
+    "comments": 0,
+    "shares": 0,
+    "views": 219,
+    "durationSeconds": 58,
+    "postedAt": "2026-12-09T15:43:34.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000039595.jpeg"
+   },
+   {
+    "id": "7717300000000047514",
+    "url": "https://www.tiktok.com/@fake_creator_07/video/7717300000000047514",
+    "author": {
+     "handle": "fake_creator_07",
+     "displayName": "Fake Creator 07"
+    },
+    "text": "Trying the viral version so you don't have to #fyp",
+    "likes": 3495,
+    "comments": 61,
+    "shares": 113,
+    "views": 52517,
+    "durationSeconds": 62,
+    "postedAt": "2026-12-09T14:11:44.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000047514.jpeg"
+   },
+   {
+    "id": "7717300000000055433",
+    "url": "https://www.tiktok.com/@fake_creator_08/video/7717300000000055433",
+    "author": {
+     "handle": "fake_creator_08",
+     "displayName": "Fake Creator 08"
+    },
+    "text": "Trying the viral version so you don't have to #fyp",
+    "likes": 9,
+    "comments": 0,
+    "shares": 0,
+    "views": 193,
+    "durationSeconds": 31,
+    "postedAt": "2026-12-09T13:18:38.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000055433.jpeg"
+   },
+   {
+    "id": "7717300000000063352",
+    "url": "https://www.tiktok.com/@fake_creator_09/video/7717300000000063352",
+    "author": {
+     "handle": "fake_creator_09",
+     "displayName": "Fake Creator 09"
+    },
+    "text": "Ranking these from worst to best #fyp",
+    "likes": 15,
+    "comments": 0,
+    "shares": 0,
+    "views": 258,
+    "durationSeconds": 14,
+    "postedAt": "2026-12-08T20:02:42.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000063352.jpeg"
+   },
+   {
+    "id": "7717300000000071271",
+    "url": "https://www.tiktok.com/@fake_creator_10/video/7717300000000071271",
+    "author": {
+     "handle": "fake_creator_10",
+     "displayName": "Fake Creator 10"
+    },
+    "text": "Ranking these from worst to best #fyp",
+    "likes": 3665,
+    "comments": 61,
+    "shares": 152,
+    "views": 47423,
+    "durationSeconds": 14,
+    "postedAt": "2026-12-08T19:31:37.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000071271.jpeg"
+   },
+   {
+    "id": "7717300000000079190",
+    "url": "https://www.tiktok.com/@fake_creator_11/video/7717300000000079190",
+    "author": {
+     "handle": "fake_creator_11",
+     "displayName": "Fake Creator 11"
+    },
+    "text": "Quick one before work #fyp",
+    "likes": 5,
+    "comments": 0,
+    "shares": 0,
+    "views": 174,
+    "durationSeconds": 74,
+    "postedAt": "2026-12-08T18:03:46.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000079190.jpeg"
+   },
+   {
+    "id": "7717300000000087109",
+    "url": "https://www.tiktok.com/@fake_creator_12/video/7717300000000087109",
+    "author": {
+     "handle": "fake_creator_12",
+     "displayName": "Fake Creator 12"
+    },
+    "text": "Storytime: how this went wrong #fyp",
+    "likes": 94,
+    "comments": 3,
+    "shares": 3,
+    "views": 1212,
+    "durationSeconds": 240,
+    "postedAt": "2026-12-08T17:24:56.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000087109.jpeg"
+   },
+   {
+    "id": "7717300000000095028",
+    "url": "https://www.tiktok.com/@fake_creator_13/video/7717300000000095028",
+    "author": {
+     "handle": "fake_creator_13",
+     "displayName": "Fake Creator 13"
+    },
+    "text": "Ranking these from worst to best #fyp",
+    "likes": 186,
+    "comments": 2,
+    "shares": 3,
+    "views": 1638,
+    "durationSeconds": 167,
+    "postedAt": "2026-12-08T16:03:13.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000095028.jpeg"
+   },
+   {
+    "id": "7717300000000102947",
+    "url": "https://www.tiktok.com/@fake_creator_14/video/7717300000000102947",
+    "author": {
+     "handle": "fake_creator_14",
+     "displayName": "Fake Creator 14"
+    },
+    "text": "Nobody talks about this part #fyp",
+    "likes": 12,
+    "comments": 0,
+    "shares": 0,
+    "views": 283,
+    "durationSeconds": 45,
+    "postedAt": "2026-12-08T15:10:28.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000102947.jpeg"
+   },
+   {
+    "id": "7717300000000110866",
+    "url": "https://www.tiktok.com/@fake_creator_15/video/7717300000000110866",
+    "author": {
+     "handle": "fake_creator_15",
+     "displayName": "Fake Creator 15"
+    },
+    "text": "Nobody talks about this part #fyp",
+    "likes": 907,
+    "comments": 31,
+    "shares": 31,
+    "views": 8376,
+    "durationSeconds": 62,
+    "postedAt": "2026-12-08T14:26:22.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000110866.jpeg"
+   },
+   {
+    "id": "7717300000000118785",
+    "url": "https://www.tiktok.com/@fake_creator_16/video/7717300000000118785",
+    "author": {
+     "handle": "fake_creator_16",
+     "displayName": "Fake Creator 16"
+    },
+    "text": "Don't skip this step #fyp",
+    "likes": 14397,
+    "comments": 113,
+    "shares": 340,
+    "views": 124358,
+    "durationSeconds": 167,
+    "postedAt": "2026-12-08T13:42:14.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000118785.jpeg"
+   },
+   {
+    "id": "7717300000000126704",
+    "url": "https://www.tiktok.com/@fake_creator_01/video/7717300000000126704",
+    "author": {
+     "handle": "fake_creator_01",
+     "displayName": "Fake Creator 01"
+    },
+    "text": "Quick one before work #fyp",
+    "likes": 393,
+    "comments": 5,
+    "shares": 9,
+    "views": 4981,
+    "durationSeconds": 9,
+    "postedAt": "2026-12-07T20:34:23.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000126704.jpeg"
+   },
+   {
+    "id": "7717300000000134623",
+    "url": "https://www.tiktok.com/@fake_creator_02/video/7717300000000134623",
+    "author": {
+     "handle": "fake_creator_02",
+     "displayName": "Fake Creator 02"
+    },
+    "text": "Beginner mistake I made for years #fyp",
+    "likes": 1106,
+    "comments": 38,
+    "shares": 105,
+    "views": 9598,
+    "durationSeconds": 121,
+    "postedAt": "2026-12-07T19:41:43.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000134623.jpeg"
+   },
+   {
+    "id": "7717300000000142542",
+    "url": "https://www.tiktok.com/@fake_creator_03/video/7717300000000142542",
+    "author": {
+     "handle": "fake_creator_03",
+     "displayName": "Fake Creator 03"
+    },
+    "text": "Storytime: how this went wrong #fyp",
+    "likes": 16,
+    "comments": 0,
+    "shares": 0,
+    "views": 154,
+    "durationSeconds": 240,
+    "postedAt": "2026-12-07T18:25:25.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000142542.jpeg"
+   },
+   {
+    "id": "7717300000000150461",
+    "url": "https://www.tiktok.com/@fake_creator_04/video/7717300000000150461",
+    "author": {
+     "handle": "fake_creator_04",
+     "displayName": "Fake Creator 04"
+    },
+    "text": "POV: you finally get it right #fyp",
+    "likes": 290,
+    "comments": 2,
+    "shares": 8,
+    "views": 4845,
+    "durationSeconds": 14,
+    "postedAt": "2026-12-07T17:10:07.000Z",
+    "thumbnailUrl": "https://example.invalid/thumb/7717300000000150461.jpeg"
+   }
+  ]
+ },
+ "providerResponse": {
+  "httpStatus": 200
+ },
+ "price": {
+  "type": "PER_CALL",
+  "amount": {
+   "value": 0,
+   "currency": "USD"
+  }
+ },
+ "billing": {
+  "reportedCost": {
+   "currency": "USD",
+   "value": 0,
+   "unit": "MICRO_DOLLAR"
+  }
+ },
+ "resultCount": 1,
+ "billedUnits": 1,
+ "createdAt": "2026-12-09T21:00:00.000Z",
+ "completedAt": "2026-12-09T21:00:21.000Z"
+}

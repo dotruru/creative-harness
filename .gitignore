@@ -2,6 +2,9 @@
 .venv/
 .env
 
+# attention-study corpus: collected data stays local, never committed or redistributed
+corpus/data/
+
 # run outputs (includes scraped reference media under runs/<id>/refs/)
 runs/
 
