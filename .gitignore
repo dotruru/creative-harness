@@ -25,3 +25,6 @@ dist/
 # tooling scratch
 .superpowers/
 .DS_Store
+
+# public research datasets and caches built from them (KuaiRand): local only, never committed
+data/
