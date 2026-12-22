@@ -1,9 +1,10 @@
-"""Evals that show whether the harness measures and decides what it claims to.
+"""Evals that show whether the scores measure what they claim to.
 
 Eval 1 (here): do the taste scores measure what we think? Items held out from the audience's
-own feed should score as more familiar, and less novel, than off-topic items. The eval plan in
-docs/research.md ("Proposed eval plan") is marked there as a proposal, not taken from a single
-paper. Keeping the evaluation separate from what is being evaluated is in the spirit of the
+own feed should score as more familiar, and less novel, than off-topic items. This eval is this
+project's proposal, not taken from a single paper. It is a sanity check that the embedding
+separates on-topic from off-topic items, not evidence that the scores track what people find
+familiar (docs/framework.md, "Definitions"). Keeping the evaluation separate from what is being evaluated is in the spirit of the
 harness survey's advice to separate internal critics from external evaluators
 (https://arxiv.org/pdf/2610.40191); that advice is about evaluation, and the hold-out split
 here is this project's choice.
@@ -34,7 +35,7 @@ def eval1_separation(N: np.ndarray, far: np.ndarray, holdout: float = 0.2, seed:
     item less novel), and n_held / n_far, so the result can be read against its sample size.
 
     "passed" (held familiarity mean > far) and "nov_passed" (held novelty mean < far) only check
-    the ordering and have no margin: design.md asks for a "clear separation" without a number,
+    the ordering and have no margin: no threshold for a "clear separation" has been set,
     so the gap and AUCs are for a person to read.
 
     ValueError if far shares any row with N: a far item that is also in N_train matches itself

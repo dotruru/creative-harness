@@ -1,33 +1,32 @@
 # Creative Harness
 
-A Python engine that turns a brief + audience segment into one finished piece of content plus a full decision trace. Every creative option is scored for familiarity, novelty and returning novelty against reference media the audience has actually seen, judged by a multi-family critic panel, and shown in a static viewer.
+A research repo. It holds one hypothesis about short-video attention (taste is accumulated exposure), the code that turns it into scores, and the tests that could show it is wrong. It is not a content generator: the generator build was removed in December 2026.
 
 ## Read first
 
-- `docs/design.md` — the spec. What to build and why.
-- `docs/superpowers/plans/2026-11-28-creative-harness.md` — the build plan: 14 test-first tasks with exact interfaces. Follow it task by task.
-- `docs/research.md` — the evidence behind each choice. Consult when a design question comes up; don't re-research what's already there.
+- `README.md`: the hypothesis and where each test stands.
+- `docs/framework.md`: the definitions, the hypotheses and what would count against each.
+- `docs/evidence.md`: what published work supports, contradicts or leaves untested.
+- `docs/research.md`: the background reading on familiarity, novelty and returning novelty. Consult it before searching again.
+- `docs/study/`: the human experiment (Feed Accent), its preregistration draft and analysis scripts.
 
 ## Rules that are never broken
 
-- No LLM produces familiarity, novelty, returning novelty or band fit. Those come only from `harness/taste.py` (embeddings + numpy).
-- The critic panel uses 3 vision models from families different from the planner's; every pair is judged in both orders; a flip is a tie.
-- Every decision-tree option has a non-empty `reason`. Every kept or cut option has a `status_reason`.
-- The budget cap in `brief.json` is checked before every paid call.
-- JSON field names in the data contracts are fixed. Add fields, never rename.
-- Scraped reference media stays under `runs/<run_id>/refs/` and is never published.
+- No LLM produces the scores (step, nearby exposure, recent similarity, band fit). They come only from `harness/taste.py` (embeddings + numpy). In code, step is `novelty()` and nearby exposure is `familiarity()`.
+- A score is frozen (code commit, model checkpoint, history rule) before it is joined to any outcome column. Splits are never random rows: by viewer for per-viewer tests, by creator and by time when the unit is the video. `docs/framework.md` gives the split for each test.
+- A result is reported whichever way it comes out. A null result is written up with the same care as a positive one.
+- A claim in the docs links to the page it came from, and says whether the full text or only the abstract was read. A step that is this project's own proposal says so.
 - Attention-corpus data stays under `corpus/data/` (gitignored). Monid calls always send `maxCost: 0` and go through `harness/corpus/monid.py`, which enforces the free tier's limits. Never log in, use cookies or use the owner's accounts for collection. See `PRIVACY.md`.
+- `python -m harness.corpus collect` runs every day from this checkout. Do not rename or move `harness/corpus/` without updating that job.
 
 ## How to work
 
-- Test first for every task: write the failing test, see it fail, implement, see it pass, commit.
-- `HARNESS_FAKE=1` makes every fal/LLM call return deterministic placeholders. All unit tests run in fake mode; real calls only in manual runs.
+- Test first: write the failing test, see it fail, implement, see it pass, commit.
+- `HARNESS_FAKE=1` makes every Monid call return fixtures. All unit tests run in fake mode.
 - Tests that download models are marked `@pytest.mark.slow`.
 - Python 3.11+, virtualenv in `.venv`. Torch device: `mps` if available, else `cpu`.
-- Secrets come from the environment (`FAL_KEY`), loaded from `.env`, which is gitignored. Never commit keys.
-- Keep files small and single-purpose, as laid out in the plan's File Structure.
-- Commit after each task with a `feat:` message.
+- Secrets come from the environment or the macOS Keychain. Never commit keys.
 
 ## Owner context
 
-The owner thinks in terms of taste, attention and audience psychology and wants technical choices grounded in published evidence (see `docs/research.md`). Explain trade-offs plainly. Push back if a request conflicts with the rules above.
+The owner thinks in terms of taste, attention and audience psychology and wants technical choices grounded in published evidence. Explain trade-offs plainly. Push back if a request conflicts with the rules above.

@@ -5,19 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "creative-harness"
 version = "0.1.0"
-description = "Brief + ICP -> one finished piece plus a full, scored decision trace."
+description = "Taste as accumulated exposure: embedding scores for how far a video is from what a viewer has seen, and the tests of whether they predict attention."
 requires-python = ">=3.11"
 dependencies = [
-    "fal-client",
-    "openai",
     "numpy",
     "torch",
     "open_clip_torch",
     "dreamsim",
     "transformers",
-    "vendi-score",
-    "opencv-python",
-    "librosa",
     "pillow",
     "pyyaml",
     "python-dotenv",

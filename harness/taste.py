@@ -15,7 +15,11 @@ liking against 1 - cosine to a mean image vector (R^2 0.55-0.61). None of them g
 can be reused (research.md, "Questions to settle", 3). So the band is set from the audience's own
 data: from the 75th percentile of held-out feed novelty to the 25th percentile of off-topic
 novelty. Applying these curves to embedding novelty, the percentiles and the linear fall-off are
-this project's proposal (docs/design.md, "Sweet spot") and are untested against human preference.
+this project's proposal and are untested against human preference.
+
+Since December 2026 the fixed band is the rival claim, not the hypothesis (docs/framework.md):
+the claim under test is that the best novelty moves with how much the viewer has seen nearby.
+calibrate_band and band_fit stay so the rival can be scored. returning() is parked.
 """
 from __future__ import annotations
 
@@ -133,7 +137,7 @@ def calibrate_band(N: np.ndarray, far: np.ndarray, holdout: float = 0.2, seed: i
     so the caller can log it: a collapsed band scores almost everything 0.
 
     Percentiles from held-out data, not a fixed number, because the research gives no reusable
-    peak (research.md, Questions to settle 3). This rule is a proposal (design.md, Sweet spot).
+    peak (research.md, Questions to settle 3). This rule is this project's proposal.
     """
     N, far = check_calibration_sets(N, far)
     N_train, held = holdout_split(N, holdout, seed)
@@ -152,7 +156,7 @@ def band_fit(nov: float, low: float, high: float) -> float:
     """1 inside [low, high]; outside, falls linearly to 0 at one band width from the nearer edge.
 
     A plateau rather than a single peak, since the inverted U recurs but its peak is not known for
-    any one audience. The shape is this project's proposal (design.md). For the fall-off the width
+    any one audience. The shape is this project's proposal. For the fall-off the width
     is max(high - low, 0.02): a band narrower than 0.02 falls to 0 within 0.02 of its edge. 0.02 is
     also the width calibrate_band gives a collapsed band. ValueError if low > high or nov is not
     finite.

@@ -5,9 +5,6 @@
 # attention-study corpus: collected data stays local, never committed or redistributed
 corpus/data/
 
-# run outputs (includes scraped reference media under runs/<id>/refs/)
-runs/
-
 # model caches
 .cache/
 models/
