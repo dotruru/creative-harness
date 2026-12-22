@@ -63,6 +63,8 @@ def _h2_block(h: dict, title: str) -> list[str]:
            f"95% interval {_ci(h['delta_ci95'], 2)}; 90% interval {_ci(h['delta_ci90'], 2)} "
            f"({_n(h['n_boot'])} resamples of viewers).",
            f"- Pooled slope of step with the controls: {_n(h['pooled_slope'])} log-odds per SD, 95% interval {_ci(h['pooled_ci95'])}.",
+           *([f"- The same slope with nearby exposure also in the model: {_n(h['pooled_slope_with_f'])}, "
+              f"95% interval {_ci(h['pooled_with_f_ci95'])} (viewer-clustered)."] if "pooled_slope_with_f" in h else []),
            f"- Reading by the framework's table: **{h['reading']}**" + (f" ({h['direction']})." if h.get("direction") else "."), ""]
     if h.get("valley_seen"):
         out += ["- A valley (down, then up) was found in at least one third. The framework's table has no reading for that.", ""]
@@ -107,9 +109,14 @@ def render(res: dict) -> str:
          "0", g3["pass"]),
     ]
     if g4:
-        gate_rows.append(("4 Power", f"{_pct(g4['power'], 0)} of simulated confirmatory samples find a planted 0.5 SD shift "
-                          f"(peak slope {_n(g4['verdict_slope'])} log-odds per SD)", "at least 80%", g4["pass"]))
-        gate_rows.append(("4 Power: false alarms", f"up to {_pct(g4['false_alarm']['worst'], 0)} of samples read movement when the planted peak stays put",
+        pd_ = g4["power_by_direction"]
+        gate_rows.append(("4 Power", f"a planted 0.5 SD shift is found in {_pct(pd_['shrinks'], 0)} of simulated confirmatory samples when "
+                          f"the best step shrinks with nearby exposure and {_pct(pd_['grows'], 0)} when it grows "
+                          f"(peak slope {_n(g4['verdict_slope'])} log-odds per SD)", "at least 80% in both directions", g4["pass"]))
+        fa = g4["false_alarm"]
+        gate_rows.append(("4 Power: false alarms",
+                          (f"up to {_pct(fa['worst'], 0)} of samples read movement when the planted peak stays put" if fa["measurable"]
+                           else "not measurable: with no shift planted, no setting found a peak in both thirds often enough"),
                           "at most 10% (this project's line)", g4["rule_valid"]))
     else:
         gate_rows.append(("4 Power", "not run: H2 is not testable with these scores (Gate 1)", "at least 80%", None))
@@ -130,6 +137,20 @@ def render(res: dict) -> str:
         f"{'negative with an interval that excludes zero' if res['h5']['supported'] else 'not a supported wear-out effect'}.")
     add(f"- H7 (exploratory): the scores {'add' if res['h7']['supported'] else 'do not add'} held-out prediction over the baseline.")
     add("")
+    failed = [name for name, _, _, ok in gate_rows if ok is False]
+    if failed:
+        add(f"**Gates that failed: {', '.join(failed)}.** The framework gives a stopping point only for Gate 1 (H2 is dropped) "
+            "and a label for Gate 4 (underpowered). For the others it does not say what follows. Read as written, the "
+            "confirmatory run should not start until Aru has decided on each failed gate; the notes below propose a change for each.")
+    else:
+        add("All gates passed.")
+    add("")
+    sb = res.get("score_between")
+    if sb:
+        add(f"One thing to know before reading any effect: {_pct(sb['s']['videos'], 0)} of the variance of step lies between videos "
+            f"and {_pct(sb['s']['viewers'], 0)} between viewers. With histories this long, step is close to a property of the "
+            "video. See Gate 1.")
+        add("")
 
     # ------------------------------------------------------------ data
     add("## Data and drops")
@@ -195,6 +216,19 @@ def render(res: dict) -> str:
         f"Cut at {store.get('max_tokens')} tokens ({_pct(store.get('truncated_share_sample'), 2)} of a sample was cut). "
         f"Half precision: {_n(store.get('fp16'))}. Score file SHA-256: `{res.get('score_file_sha256')}`.")
     add("")
+    aucs = sorted(model["auc"].values(), reverse=True)
+    by_creator = model.get("auc_split_by_creator") or {}
+    if len(aucs) > 1:
+        flip = by_creator and max(by_creator, key=by_creator.get) != chosen
+        add(f"The gap between the two models is {aucs[0] - aucs[1]:.4f} AUC." +
+            (" Under the split by creator the order is the other way round, so the choice is close to a coin toss." if flip else ""))
+        add("")
+    snaps = res.get("model_snapshots") or {}
+    if len(snaps) > 1:
+        add("The local model cache holds more than one snapshot of the chosen model: " +
+            "; ".join(f"`{k[:7]}` ({', '.join(v)})" for k, v in snaps.items()) +
+            ". Which weight file the loader used was not checked. The freeze should pin one file by hash.")
+        add("")
     add("The split-by-viewer AUC has the same videos on both sides, so part of it is the probe remembering videos. "
         "The split-by-creator column shows what is left for creators the probe has not seen.")
     add("")
@@ -220,6 +254,16 @@ def render(res: dict) -> str:
             add(f"| {label} | {_n(sc[k]['mean'])} | {_n(sc[k]['sd'])} | {_n(sc[k]['p10'])} | {_n(sc[k]['p90'])} |")
         add("")
         add(f"Rank correlations: step with recent similarity {_n(rc.get('s_r'))}; nearby exposure with recent similarity {_n(rc.get('f_r'))}.")
+    if sb:
+        add("")
+        add("| Score | Share of variance between videos | Share between viewers |")
+        add("| --- | --- | --- |")
+        for k, label in (("s", "Step"), ("f", "Nearby exposure"), ("r", "Recent similarity")):
+            add(f"| {label} | {_pct(sb[k]['videos'])} | {_pct(sb[k]['viewers'])} |")
+        add("")
+        add("Step is one minus the cosine to the centre of the history. When histories hold thousands of videos their centres "
+            "are nearly the same for every viewer, so step mostly measures how unusual the video's caption is overall, not how "
+            "far it is from this viewer. This is a description of the scores; no outcome is involved.")
     add("")
     add("## Gate 2: coverage")
     add("")
@@ -233,13 +277,32 @@ def render(res: dict) -> str:
     add("")
 
     # ------------------------------------------------------------ results
+    st = res.get("step_by_third")
+    if st:
+        add("| Third of nearby exposure | Step, 10th percentile (SD) | Median | 90th percentile |")
+        add("| --- | --- | --- | --- |")
+        for k in ("low", "middle", "high"):
+            add(f"| {k.capitalize()} | {_n(st[k]['p10'], 2)} | {_n(st[k]['p50'], 2)} | {_n(st[k]['p90'], 2)} |")
+        add("")
+        add(f"The gate passes on row counts, but the low and high thirds share only {_n(st['shared_width'], 2)} SD of step between "
+            f"their own 10th and 90th percentiles, and their medians are {_n(abs(st['median_gap']), 2)} SD apart. The two-lines test "
+            "looks for its break inside each third's own middle 80%, so a peak outside that shared stretch can be found in one "
+            "third at most. Gate 4 shows what that does to the H2 rule.")
+        add("")
     add("## Exploratory results on the development viewers")
     add("")
     add("### H2: does the best step move with nearby exposure?")
     add("")
     if h2:
         L.extend(_h2_block(h2, "Main run"))
-        if g4 and not g4["rule_valid"]:
+        no_peak = not (h2["low"]["peak"] or h2["high"]["peak"])
+        if no_peak and st and h2["delta_ci95"][0] is not None and not (h2["delta_ci95"][0] <= 0 <= h2["delta_ci95"][1]):
+            add(f"> **Delta is not evidence of movement here.** Neither third has a peak, yet the two breaks differ by "
+                f"{_n(h2['delta'], 2)} SD with an interval that excludes zero. The medians of step in the two thirds differ by "
+                f"{_n(st['median_gap'], 2)} SD: the breaks follow where each third's rows are. Had both thirds shown a peak, the "
+                f"rule would have read this as a moving step. See note 1.")
+            add("")
+        elif g4 and g4["rule_valid"] is False:
             add(f"> **Do not lean on this reading.** With outcomes simulated from these same rows, the rule reads movement in up to "
                 f"{_pct(g4['false_alarm']['worst'], 0)} of samples when the planted peak does not move (Gate 4). See note 1.")
             add("")
@@ -292,7 +355,25 @@ def render(res: dict) -> str:
     for e in g3["effects"]:
         add(f"| {e['effect']} | {_n(e['estimate'], 5)} | {_ci(e['ci95'], 5)} | {_n(e['includes_zero'])} |")
     add("")
-    add(f"With {len(g3['effects'])} intervals at 95%, at least one misses zero by chance in roughly "
+    missed = [e for e in g3["effects"] if not e["includes_zero"]]
+    add(f"- H2 reading with shuffled embeddings: **{g3.get('h2_reading', 'n/a')}**.")
+    for e in missed:
+        if e["effect"].startswith("H7") and e["estimate"] < 0:
+            add("- The H7 gain misses zero on the negative side: the shuffled scores made held-out prediction slightly worse, "
+                "which is what three useless predictors do. It cannot produce false support for H7.")
+        elif e["effect"].startswith("H2 slope"):
+            add(f"- \"{e['effect']}\" misses zero. One two-lines slope is not a peak (a peak needs both slopes, with opposite "
+                "signs), and the placebo reading above is the one that counts for H2. Whether this slope is chance was not "
+                "settled; it would take more shuffles.")
+        else:
+            add(f"- \"{e['effect']}\" misses zero with shuffled embeddings. This is a failure of the placebo in the direction "
+                "that could produce false support.")
+    pc = g3.get("placebo_rank_correlations")
+    if pc:
+        add(f"- Shuffling removes meaning but not history length: shuffled nearby exposure still has a rank correlation of "
+            f"{_n(pc['f_log_depth'], 2)} with log depth (a longer history holds closer neighbours of any vector) and "
+            f"{_n(pc['f_y'], 2)} with staying. Shuffled step has {_n(pc['s_log_depth'], 2)} and {_n(pc['s_y'], 2)}. Log depth is a control.")
+    add(f"- With {len(g3['effects'])} intervals at 95%, at least one misses zero by chance in roughly "
         f"{_pct(1 - 0.95 ** len(g3['effects']), 0)} of placebo runs even when nothing is wrong. See note 5.")
     add("")
 
@@ -302,29 +383,45 @@ def render(res: dict) -> str:
     if g4:
         add(f"Each simulated sample draws {_n(g4['n_viewers'])} viewers (27,285 minus the 1,000 development viewers) from the "
             f"development viewers with replacement, about {_n(g4['rows_per_sim'])} rows. Outcomes keep the fitted effect of the "
-            f"controls and gain an inverted V in step. The peak sits {_n(g4['shift_sd'], 1)} SD further out for high nearby "
-            f"exposure than for low (shift), or in the same place (no shift). {_n(g4['n_sims'])} samples per line.")
+            f"controls and of nearby exposure and gain an inverted V in step, centred on the median step. With a shift of "
+            f"-{_n(g4['shift_sd'], 1)} SD the peak sits lower for high nearby exposure than for low (the best step shrinks); with "
+            f"+{_n(g4['shift_sd'], 1)} SD it sits higher (the best step grows); with 0 it is in the same place. The framework "
+            f"reads either sign as support for one account, so both are tried. {_n(g4['n_sims'])} samples per line.")
         add("")
-        add("| Peak slope (log-odds per SD) | Planted shift (SD) | Peak found in both thirds | Reads as movement | Mean delta (SD) | SD of delta |")
-        add("| --- | --- | --- | --- | --- | --- |")
+        add("| Peak slope (log-odds per SD) | Planted shift (SD) | Peak found, low third | Peak found, high third | Both | Reads as movement | Mean delta (SD) | SD of delta |")
+        add("| --- | --- | --- | --- | --- | --- | --- | --- |")
         for r in g4["grid"]:
-            add(f"| {_n(r['slope'])} | {_n(r['shift'], 1)} | {_pct(r['both_peaks'], 0)} | {_pct(r['power'], 0)} | "
-                f"{_n(r['delta_mean'], 2)} | {_n(r['delta_sd'], 3)} |")
+            add(f"| {_n(r['slope'])} | {r['shift']:+.1f} | {_pct(r.get('peak_low'), 0)} | {_pct(r.get('peak_high'), 0)} | "
+                f"{_pct(r['both_peaks'], 0)} | {_pct(r['power'], 0)} | {_n(r['delta_mean'], 2)} | {_n(r['delta_sd'], 3)} |")
         add("")
+        pd_ = g4["power_by_direction"]
         add(f"- **Power: {_word(g4['pass']).lower()}.** At the slope seen on the development rows ({_n(g4['verdict_slope'])} log-odds per SD, itself "
-            f"exploratory), {_pct(g4['power'], 0)} of samples find the planted 0.5 SD shift with the right sign. The framework asks for 80%."
+            f"exploratory), a planted 0.5 SD shift is found with the right sign in {_pct(pd_['shrinks'], 0)} of samples when the best "
+            f"step shrinks with nearby exposure and in {_pct(pd_['grows'], 0)} when it grows. The framework asks for 80%; this "
+            f"run requires it in both directions."
             + ("" if g4["pass"] else " **The confirmatory run would be labelled underpowered before it starts.**"))
-        add(f"- **False alarms: {_word(g4['rule_valid']).lower()}.** With no shift planted, the rule reads movement in "
-            f"{_pct(g4['false_alarm']['rate'], 0)} of samples at that slope and in up to {_pct(g4['false_alarm']['worst'], 0)} "
-            f"across the slopes tried. A sound rule would do so in about 5%.")
+        fa = g4["false_alarm"]
+        if fa["measurable"]:
+            add(f"- **False alarms: {_word(g4['rule_valid']).lower()}.** With no shift planted, the rule reads movement in up to "
+                f"{_pct(fa['worst'], 0)} of samples (slopes where a peak was found in both thirds in at least 20% of samples: "
+                f"{', '.join(_n(v) for v in fa['slopes_measured'])}). A sound rule would do so in about 5%. The \"Mean delta\" column "
+                f"of the 0.0 lines shows the bias directly: the planted peaks are in the same place.")
+        else:
+            add("- **False alarms: not measurable.** With no shift planted, no slope found a peak in both thirds in at least 20% of "
+                "samples, so the rule never had the chance to read movement. That is not evidence that the rule is sound.")
+        st4 = res.get("step_by_third")
+        if st4:
+            add(f"- Why the two directions differ: the low third of nearby exposure holds high steps and the high third low steps "
+                f"(Gate 2; they share {_n(st4['shared_width'], 2)} SD). A peak that sits higher for the low third lies inside both "
+                f"thirds' ranges. A peak that sits higher for the high third lies outside both, and the test cannot place a break there.")
         add("- In the \"reads as movement\" column the interval for delta is delta ± 1.96 × its SD across the simulations of "
             "that line, in place of 1,000 bootstrap resamples inside every simulation. With a planted shift, movement must also "
             "have the planted sign.")
         bc = g4.get("bootstrap_check")
         if bc:
-            add(f"- Check of that shortcut with the full rule ({bc['n_sims']} samples per case, {bc['n_boot']} bootstrap resamples each, "
-                f"slope {_n(bc['slope'])}): movement read in {_pct(bc['moving_when_fixed'], 0)} of samples with no shift and "
-                f"{_pct(bc['moving_when_shifted'], 0)} with the shift.")
+            add(f"- Check of that shortcut with the full rule ({bc['n_sims']} samples per case, {bc['n_boot']} bootstrap resamples each). "
+                "Share read as \"moving step supported\": " +
+                "; ".join(f"slope {_n(c['slope'])}, shift {c['shift']:+.1f}: {_pct(c['moving'], 0)}" for c in bc["cases"]) + ".")
     else:
         add("Not run: H2 is not testable with these scores, so there is no H2 rule to power.")
     add("")
@@ -335,16 +432,32 @@ def render(res: dict) -> str:
     add("Nothing below was worked around silently. Each item says what happened in this run and proposes a change to "
         "`docs/framework.md` for Aru to approve.")
     add("")
-    fa = _pct(g4["false_alarm"]["worst"], 0) if g4 else "n/a"
+    st = res.get("step_by_third") or {}
+    evidence = []
+    if h2 and st:
+        evidence.append(f"On the development rows the two breaks differ by {_n(h2['delta'], 2)} SD (95% interval "
+                        f"{_ci(h2['delta_ci95'], 2)}) while the two thirds' median steps differ by {_n(st.get('median_gap'), 2)} SD"
+                        + (", and neither third has a peak" if not (h2["low"]["peak"] or h2["high"]["peak"]) else ""))
+    if g4:
+        same = [r for r in g4["grid"] if r["shift"] == 0.0 and r["both_peaks"] >= 0.2]
+        if same:
+            evidence.append("in Gate 4, with the peak planted in the same place for both thirds, delta averages " +
+                            ", ".join(f"{_n(r['delta_mean'], 2)} SD at slope {_n(r['slope'])}" for r in same) +
+                            f" and the rule reads movement in up to {_pct(g4['false_alarm']['worst'], 0)} of samples")
+        pd_ = g4["power_by_direction"]
+        evidence.append(f"a real 0.5 SD shift is found in {_pct(pd_['shrinks'], 0)} of samples in one direction and "
+                        f"{_pct(pd_['grows'], 0)} in the other")
     add(f"1. **H2 compares break points, and break points follow the data, not the peak.** The two-lines break is chosen to "
         f"give the weaker line more rows. Its author writes that it \"conveys no interpretable meaning on its own\" and is not "
         f"the point where the sign switches ([Simonsohn 2018](https://journals.sagepub.com/doi/full/10.1177/2515245918805755), "
-        f"excerpts read). Step and nearby exposure are correlated here ({_n(g1['rho'])}), so the low and high thirds have "
-        f"different step distributions and their breaks differ even when the peak is in one place. Measured: false-alarm rate "
-        f"up to {fa} in Gate 4. The rule was run as written and its reading is above, but it cannot tell a moving peak from a "
-        f"fixed one in this data. *Proposed change:* estimate the shift in one model on all rows, two lines whose break is "
-        f"`c0 + d × nearby exposure`, with the interval for `d` from the bootstrap over viewers; keep the two-lines test only "
-        f"for whether a peak exists. The replacement should pass the same false-alarm simulation before the freeze.")
+        f"excerpts read; [his blog post](https://datacolada.org/62), read in full). Step and nearby exposure are correlated here "
+        f"({_n(g1['rho'])}), so the low and high thirds hold different steps and their breaks differ wherever the peak is. "
+        + ("Measured: " + "; ".join(evidence) + ". " if evidence else "")
+        + "The rule was run as written and its reading is above. *Proposed change:* estimate the shift in one model on all rows, "
+        "two lines whose break is `c0 + d × nearby exposure`, with the interval for `d` from the bootstrap over viewers; keep "
+        "the two-lines test only for whether a peak exists. The replacement should pass this same simulation, in both "
+        "directions and with no shift, before the freeze. A second option is to define step so that it varies within a video "
+        "across viewers (see the variance table in Gate 1), which is a change to the scores and a larger decision.")
     add(f"2. **\"The previous video\" is not in the data.** `time_ms` is a request time shared by a batch of videos (median batch "
         f"{_n(g0['median_batch'], 0)}; {_pct(g0['same_ms_share_random_rows'])} of random rows share their millisecond with other "
         f"videos). Order inside a batch is unknown. Recent similarity `r` was computed from the 5 most recent videos with an "
@@ -362,12 +475,16 @@ def render(res: dict) -> str:
     add("4. **Gate 1's replacement needs a distance the framework does not give.** Used here: the cosine that 75% of "
         "(row, recent video) pairs fall below, set from the embeddings alone. *Proposed change:* write that rule, or another, "
         "into Gate 1.")
-    add(f"5. **Gate 3 fails too easily as written.** It asks every one of {len(g3['effects'])} intervals to include zero. "
-        "*Proposed change:* use 99.5% intervals for the placebo, or repeat the shuffle 20 times and require the share of "
-        "intervals that miss zero to stay near 5%.")
-    add("6. **Gate 4 does not say how steep the planted peak is.** Used here: the mean absolute two-lines slope on the "
-        "development rows, beside a grid of slopes. *Proposed change:* fix the slope in the framework, for example the "
-        "smallest effect worth acting on.")
+    add(f"5. **Gate 3 does not say which effects count, and fails easily as written.** This run took {len(g3['effects'])} intervals: "
+        "the four two-lines slopes, the pooled slope, and the H5, H7 and H1 effects. Two things follow. A single two-lines slope "
+        "is not a claim the framework makes, and the H7 rule (\"the interval excludes zero\") passes on a loss as well as a gain. "
+        "*Proposed change:* judge the placebo on the readings (no peak, no supported H1, H5 or H7), write H7 as \"the interval "
+        "lies above zero\", and repeat the shuffle 20 times so that chance misses can be counted. One shuffle costs about "
+        f"{_hours(tm.get(f'scores-{chosen}-placebo'))} of scoring on this laptop.")
+    add("6. **Gate 4 does not say how steep the planted peak is, or which way the shift goes.** Used here: the mean absolute "
+        "two-lines slope on the development rows beside a grid of slopes, and both directions, with the gate read on the "
+        "weaker one. *Proposed change:* fix the slope in the framework, for example the smallest effect worth acting on, and "
+        "say that both directions must reach 80%.")
     add("7. **The H2 table has no line for a valley or for thirds that disagree in direction.** When no third has a peak, this "
         "run reads the pooled slope of step. *Proposed change:* add \"valley\" and \"mixed\" readings.")
     add(f"8. **The video control is thin on 1,000 viewers.** Each pool video has about 6 development rows, so \"the video's stay "
@@ -376,6 +493,13 @@ def render(res: dict) -> str:
         f"this control than confirmatory ones will.")
     add("9. **Licence.** The Zenodo records list CC BY 4.0; the dataset's GitHub repository lists CC BY-SA 4.0. The framework "
         "says CC BY-SA 4.0. Worth one line there.")
+    if not g0["caption_pass"]:
+        add(f"10. **Caption coverage is under the gate.** {_pct(g0['caption_coverage'])} of history videos have text; the gate asks "
+            f"for 90%. The rest have an empty caption and no cover text, so they are left out of every history "
+            f"(median history: {_n(c['median_text_history'], 0)} of {_n(c['median_depth'], 0)} videos kept). The framework does not "
+            "say what a failed data gate leads to. *Options for Aru:* accept it as a stated limit; or fill the gap from another "
+            "field of the dataset, which would be a new embedding input and has to be chosen before the freeze. Nothing was "
+            "changed in this run.")
     add("")
     add("## Choices the framework does not specify")
     add("")

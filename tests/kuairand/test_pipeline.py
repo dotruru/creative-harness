@@ -51,6 +51,8 @@ def test_report_has_every_gate_the_model_the_costs_and_exploratory_labels(dev_ru
         assert "exploratory" in line
     assert "Fake mode" in text                      # a fixture run can never pass for a real one
     assert "****" not in text
+    assert "Share of variance between videos" in text and "Peak found, low third" in text
+    assert "-0.5" in text and "+0.5" in text                # Gate 4 plants the shift in both directions
     assert "n/a |" not in text.split("## Summary")[1].split("## Data and drops")[0].replace("| n/a |", "")
 
 

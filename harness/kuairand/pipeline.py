@@ -24,7 +24,7 @@ from harness import config
 from harness.kuairand import analysis, embed_text, gates, loader, paths, report, scores, stats
 
 CAPTION_MIN_COVERAGE = 0.90      # Gate 0, from the framework
-POWER_SLOPES = (0.05, 0.10, 0.20)  # log-odds per SD of step; the development estimate is added to these
+POWER_SLOPES = (0.05, 0.10, 0.20, 0.50)  # log-odds per SD of step; the development estimate is added to these
 CONFIRMATORY_VIEWERS = 27_285 - 1_000
 SHUFFLE_SEED = 20261222
 
@@ -104,13 +104,40 @@ def gate0(log: pd.DataFrame, caps: pd.DataFrame, rows: pd.DataFrame, tabs: pd.Da
 
 
 def _dir_bytes(p: Path) -> int:
-    return sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file()) if Path(p).exists() else 0
+    # symlinks are skipped: the Hugging Face cache links every snapshot file to a blob
+    return sum(f.lstat().st_size for f in Path(p).rglob("*") if f.is_file() and not f.is_symlink()) if Path(p).exists() else 0
+
+
+def _between_share(df: pd.DataFrame, col: str, by: str) -> float:
+    """Share of a score's variance that lies between groups (videos or viewers)."""
+    t = df[[col, by]].dropna()
+    means = t.groupby(by)[col].transform("mean")
+    total = float(t[col].var(ddof=0))
+    return float(((means - t[col].mean()) ** 2).mean() / total) if total > 0 else float("nan")
+
+
+def _step_by_third(df: pd.DataFrame, f_col: str) -> dict:
+    """Where step lies inside each third of nearby exposure, in SD of step over all rows. The
+    two-lines test can only put its break inside a third's own middle 80% of step, so the
+    stretch the low and high thirds share bounds what the H2 rule can compare."""
+    zs = analysis._z(df["s"])
+    f = df[f_col].to_numpy(float)
+    third = np.digitize(f, np.quantile(f[np.isfinite(f)], [1 / 3, 2 / 3]))
+    out = {}
+    for name, t in (("low", 0), ("middle", 1), ("high", 2)):
+        q = np.quantile(zs[third == t], [0.1, 0.5, 0.9])
+        out[name] = {"p10": float(q[0]), "p50": float(q[1]), "p90": float(q[2])}
+    out["shared_width"] = float(max(0.0, min(out["low"]["p90"], out["high"]["p90"]) - max(out["low"]["p10"], out["high"]["p10"])))
+    out["median_gap"] = float(out["high"]["p50"] - out["low"]["p50"])
+    return out
 
 
 def _git_commit() -> str | None:
     try:
         r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=paths.REPO, capture_output=True, text=True)
-        dirty = subprocess.run(["git", "status", "--porcelain"], cwd=paths.REPO, capture_output=True, text=True).stdout.strip()
+        # code only: the report this run writes must not make its own commit look dirty
+        dirty = subprocess.run(["git", "status", "--porcelain", "--", "harness", "tests", "pyproject.toml"], cwd=paths.REPO,
+                               capture_output=True, text=True).stdout.strip()
         return r.stdout.strip() + (" + uncommitted changes" if dirty else "")
     except OSError:
         return None
@@ -247,6 +274,9 @@ def run(root: Path | None = None, results_dir: Path | None = None, n_jobs: int =
     res["score_rank_correlations"] = {"s_f": g1["rho"],
                                       "s_r": float(df[["s", "r"]].corr("spearman").iloc[0, 1]),
                                       "f_r": float(df[["f", "r"]].corr("spearman").iloc[0, 1])}
+    res["score_between"] = {c: {by: _between_share(df, c, col) for by, col in (("videos", "video_id"), ("viewers", "user_id"))}
+                            for c in ("s", "f", "r")}
+    res["step_by_third"] = _step_by_third(df, f_col)
     log(f"Gate 1: rho = {g1['rho']:.3f} (pass: {g1['pass']}); Gate 2 pass: {res['gate2']['pass']}")
 
     # ---- the four rules, development viewers: exploratory
@@ -272,6 +302,8 @@ def run(root: Path | None = None, results_dir: Path | None = None, n_jobs: int =
         pl["f_fallback"], _ = gates.fallback_exposure(pl)
         f_pl = "f_fallback"
     res["gate3"] = run_.timed("gate3", lambda: gates.gate3(pl, f_pl, n_boot=n_boot, seed=seed, probe_train=pl_train))
+    res["gate3"]["placebo_rank_correlations"] = {
+        f"{c}_{k}": float(pl[[c, k]].corr("spearman").iloc[0, 1]) for c in ("s", "f") for k in ("log_depth", "viewer_rate", "y")}
 
     # ---- Gate 4: power at the confirmatory size, and the false-alarm rate
     if g1["h2_testable"]:
@@ -282,8 +314,8 @@ def run(root: Path | None = None, results_dir: Path | None = None, n_jobs: int =
         g4["dev_slope"] = dev_slope
         if check_sims:
             g4["bootstrap_check"] = run_.timed("gate4_check", lambda: gates.gate4_check(
-                df, f_col, g4["verdict_slope"], confirmatory_viewers, n_sims=check_sims, n_boot=check_boot, seed=seed,
-                n_jobs=n_jobs))
+                df, f_col, sorted({g4["verdict_slope"], max(slopes)}), confirmatory_viewers, n_sims=check_sims,
+                n_boot=check_boot, seed=seed, n_jobs=n_jobs))
         res["gate4"] = g4
     else:
         res["gate4"] = None
@@ -295,6 +327,10 @@ def run(root: Path | None = None, results_dir: Path | None = None, n_jobs: int =
     res["disk"] = {"raw_bytes": _dir_bytes(root / "raw"), "cache_bytes": _dir_bytes(run_.cache),
                    "models_bytes": sum(_dir_bytes(hub / ("models--" + m["repo"].replace("/", "--")))
                                        for m in embed_text.MODELS.values())}
+    res["model_snapshots"] = {}
+    snap = hub / ("models--" + embed_text.MODELS[model]["repo"].replace("/", "--")) / "snapshots"
+    if snap.exists():
+        res["model_snapshots"] = {d.name: sorted(f.name for f in d.iterdir()) for d in snap.iterdir() if d.is_dir()}
     res["scoring"] = {"rows": int(len(kept)), "seconds_per_pass": run_.timings.get(f"scores-{model}-own"),
                       "n_jobs": n_jobs}
     (run_.cache / "results.json").write_text(json.dumps(_jsonable(res), indent=1))
