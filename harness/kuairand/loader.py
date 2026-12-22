@@ -25,12 +25,16 @@ MIN_HISTORY = 30
 LENGTH_BINS = 10  # videos of "similar length" for the secondary outcome: deciles of duration
 LOG_COLS = ["user_id", "video_id", "time_ms", "is_click", "play_time_ms", "duration_ms", "is_rand", "tab"]
 
-# Screen rule for Gate 0, fixed before the data was opened. The dataset page says: on the
-# single-column (full-screen) feed `is_click` means a valid play, a fixed function of play time
-# and duration; on the two-column grid it means a tap, and a video plays only after a tap.
-FULL_SCREEN_MIN_AGREEMENT = 0.99   # share of a tab's rows where is_click equals the valid-play rule
-GRID_MAX_UNTAPPED_PLAY = 0.01      # share of a tab's untapped rows that still show play time
-CLEAN_MAX_MIXED_SHARE = 0.05       # share of random rows allowed in tabs that fit neither
+# Screen rule for Gate 0 (docs/framework.md, change 3). On the full-screen feed a video plays
+# without a tap, so untapped rows (`is_click` = 0) show play time; on the two-column grid a video
+# plays only after a tap, so they do not. The first rule, fixed before the data was opened, asked
+# `is_click` to equal the dataset page's valid-play formula in 99% of a tab's rows; no tab with
+# random rows met it. This rule was set after seeing the tab table of the development viewers.
+# It uses play time per tab and no score. The agreement with the valid-play formula is still
+# reported.
+FULL_SCREEN_MIN_UNTAPPED_PLAY = 0.90   # a tab is full-screen when at least this share of untapped rows show play time
+GRID_MAX_UNTAPPED_PLAY = 0.05          # and a grid when at most this share do
+CLEAN_MAX_MIXED_SHARE = 0.05           # share of random rows allowed in tabs that fit neither
 
 
 def read_logs(data_dir: Path | None = None, files: list[str] | None = None) -> pd.DataFrame:
@@ -74,6 +78,7 @@ def random_rows(log: pd.DataFrame, min_history: int = MIN_HISTORY, length_bins: 
     ratio among random rows whose video length falls in the same quantile bin.
     """
     rows = log[log["is_rand"] == 1].copy()
+    n_all = len(rows)
     if tabs is not None:
         rows = rows[rows["tab"].isin(tabs)]
     rows["y"] = (rows["play_time_ms"] >= STAY_MS).astype(np.int64)
@@ -86,7 +91,8 @@ def random_rows(log: pd.DataFrame, min_history: int = MIN_HISTORY, length_bins: 
     rows["drop_seen"] = rows["seen_before"]
     rows["drop_short"] = ~rows["drop_seen"] & (rows["depth"] < min_history)
     rows["keep"] = ~rows["drop_seen"] & ~rows["drop_short"]
-    counts = {"random_rows": int(len(rows)), "dropped_seen_before": int(rows["drop_seen"].sum()),
+    counts = {"random_rows_all_screens": int(n_all), "dropped_other_screen": int(n_all - len(rows)),
+              "random_rows": int(len(rows)), "dropped_seen_before": int(rows["drop_seen"].sum()),
               "dropped_short_history": int(rows["drop_short"].sum()), "kept": int(rows["keep"].sum())}
     return rows, counts
 
@@ -99,15 +105,16 @@ def valid_play(play_ms: np.ndarray, duration_ms: np.ndarray) -> np.ndarray:
 
 def tab_table(log: pd.DataFrame) -> pd.DataFrame:
     """One line per `tab` value: row counts, how often `is_click` equals the valid-play rule, how
-    often an untapped row still has play time, and the screen that implies."""
+    often an untapped row still has play time, and the screen that implies. A tab with no
+    untapped row fits neither screen."""
     out = []
     agree = valid_play(log["play_time_ms"].to_numpy(), log["duration_ms"].to_numpy()) == (log["is_click"].to_numpy() == 1)
     for tab, idx in log.groupby("tab").indices.items():
         sub = log.iloc[idx]
         untapped = sub["is_click"] == 0
-        untapped_play = float((sub.loc[untapped, "play_time_ms"] > 0).mean()) if untapped.any() else 0.0
+        untapped_play = float((sub.loc[untapped, "play_time_ms"] > 0).mean()) if untapped.any() else float("nan")
         agreement = float(agree[idx].mean())
-        if agreement >= FULL_SCREEN_MIN_AGREEMENT:
+        if untapped_play >= FULL_SCREEN_MIN_UNTAPPED_PLAY:
             screen = "full_screen"
         elif untapped_play <= GRID_MAX_UNTAPPED_PLAY:
             screen = "grid"

@@ -60,7 +60,8 @@ def test_drop_rules_and_their_counts(tmp_path):
             log_row(2, 7, 0, is_rand=1)]       # another viewer with no history
     d = _dataset(tmp_path, hist, [], rand)
     rows, counts = loader.random_rows(loader.annotate(loader.read_logs(d)), min_history=30)
-    assert counts == {"random_rows": 4, "dropped_seen_before": 1, "dropped_short_history": 2, "kept": 1}
+    assert counts == {"random_rows_all_screens": 4, "dropped_other_screen": 0, "random_rows": 4,
+                      "dropped_seen_before": 1, "dropped_short_history": 2, "kept": 1}
     assert list(rows[rows.keep].video_id) == [6]
     assert int(rows[rows.video_id == 6].depth.iloc[0]) == 31  # 30 standard + the first random video
 
@@ -74,7 +75,8 @@ def test_watch_ratio_rank_is_within_videos_of_similar_length(tmp_path):
 
 
 def test_tab_table_tells_full_screen_from_grid(tmp_path):
-    full = [log_row(1, i, i, play_ms=p, duration_ms=10_000, tab=1) for i, p in enumerate([0, 500, 8000, 9000] * 30)]
+    # full-screen: untapped rows still play. grid: they never do. mixed: half of them do.
+    full = [log_row(1, i, i, play_ms=p, duration_ms=10_000, tab=1) for i, p in enumerate([300, 500, 8000, 9000] * 30)]
     grid = [log_row(2, 500 + i, i, play_ms=p, duration_ms=10_000, tab=4, is_click=c)
             for i, (p, c) in enumerate([(0, 0), (0, 0), (2000, 1), (9000, 1)] * 30)]
     mixed = [log_row(3, 900 + i, i, play_ms=p, duration_ms=10_000, tab=7, is_click=c)
@@ -83,6 +85,22 @@ def test_tab_table_tells_full_screen_from_grid(tmp_path):
     table = loader.tab_table(loader.read_logs(d))
     kinds = dict(zip(table.tab, table.screen))
     assert kinds == {1: "full_screen", 4: "grid", 7: "mixed"}
+    assert table.set_index("tab").untapped_with_play.round(2).to_dict() == {1: 1.0, 4: 0.0, 7: 0.5}
+
+
+def test_the_test_uses_full_screen_rows_when_few_random_rows_fit_neither_screen(tmp_path):
+    early = ([log_row(1, i, i, play_ms=4000, tab=1) for i in range(40)]                       # full-screen: plays untapped
+             + [log_row(1, 100 + i, 50 + i, play_ms=0, tab=3) for i in range(40)]              # grid: never plays untapped
+             + [log_row(1, 200 + i, 100 + i, play_ms=(4000 if i % 2 else 0), is_click=0, tab=7) for i in range(40)])
+    rand = ([log_row(1, 1000 + i, 200 + i, is_rand=1, tab=1) for i in range(39)]
+            + [log_row(1, 2000, 300, is_rand=1, play_ms=0, is_click=0, tab=7)])               # one random row in the mixed tab
+    log = loader.annotate(loader.read_logs(_dataset(tmp_path, early, [], rand)))
+    decision = loader.screen_decision(loader.tab_table(log))
+    assert decision["clean"] and decision["tabs_used"] == [1]
+    assert decision["random_row_share"]["mixed"] == pytest.approx(1 / 40)
+    rows, counts = loader.random_rows(log, tabs=decision["tabs_used"])
+    assert counts["random_rows_all_screens"] == 40 and counts["dropped_other_screen"] == 1 and counts["random_rows"] == 39
+    assert set(rows.tab) == {1}
 
 
 def test_viewer_arrays_give_history_as_a_prefix_of_first_exposures(tmp_path):
