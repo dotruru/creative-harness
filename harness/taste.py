@@ -89,6 +89,49 @@ def returning(x: np.ndarray, F: np.ndarray, N: np.ndarray, k: int = config.K) ->
     return _topk(x, F, k) - _topk(x, N, k)
 
 
+def cosine_to_each(x: np.ndarray, S: np.ndarray) -> np.ndarray:
+    """Cosine of x to every row of S, in S's order. An empty S gives an empty array."""
+    S = np.asarray(S, dtype=float)
+    if S.size == 0:
+        return np.zeros(0)
+    return _unit_rows(S) @ _unit(x)
+
+
+def recent_similarity(x: np.ndarray, S: np.ndarray, k: int = config.RECENT_K) -> float:
+    """Mean cosine of x to the last k rows of S. S holds the videos the viewer saw earlier in
+    the same session, oldest first. NaN when S is empty: the first video of a session has no
+    recent similarity.
+
+    This is `r` in docs/framework.md (H5, "repeats wear out"). With k=1 it is similarity to the
+    previous video, the version the human study registers. k=5 is this project's choice.
+    """
+    sims = cosine_to_each(x, S)
+    if len(sims) == 0:
+        return float("nan")
+    return float(np.mean(sims[-max(1, k):]))
+
+
+def recent_share(x: np.ndarray, R: np.ndarray, threshold: float) -> float:
+    """Share of the rows of R whose cosine to x is at least `threshold`. NaN when R is empty.
+
+    The stand-in for nearby exposure that Gate 1 of docs/framework.md names: R is the 10 most
+    recent history videos and the threshold is a fixed distance. The framework attributes this
+    version to Li & Tuzhilin 2026 (https://arxiv.org/abs/2611.14938); the threshold rule is
+    this project's own and is set without looking at any outcome.
+    """
+    return share_within(cosine_to_each(x, R), threshold)
+
+
+def share_within(sims: np.ndarray, threshold: float) -> float:
+    """Share of the cosines in `sims` that are at least `threshold`. Missing values are left
+    out; NaN when nothing is left. `recent_share` on cosines that were already computed."""
+    sims = np.asarray(sims, dtype=float)
+    sims = sims[np.isfinite(sims)]
+    if len(sims) == 0:
+        return float("nan")
+    return float(np.mean(sims >= threshold))
+
+
 def score_candidate(x_by_kind: dict[str, np.ndarray], refs: dict[str, dict[str, np.ndarray]]) -> dict:
     """refs[kind] = {"now": N, "formative": F}. Scores every kind present in both inputs."""
     out = {}

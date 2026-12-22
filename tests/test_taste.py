@@ -45,3 +45,56 @@ def test_score_candidate_per_kind():
     assert set(out) == {"dreamsim", "clip"}
     assert out["dreamsim"]["familiarity"] == pytest.approx(1.0) and out["clip"]["returning"] == pytest.approx(1.0)
     assert all(np.isfinite(v) for s in out.values() for v in s.values())
+
+
+# --- recent similarity and the Gate 1 fallback (docs/framework.md) ---
+
+def test_recent_similarity_is_mean_cosine_to_last_k():
+    from harness.taste import recent_similarity
+    S = np.stack([unit([0, 1]), unit([1, 0]), unit([1, 1])])  # time order, oldest first
+    x = unit([1, 0])
+    assert recent_similarity(x, S, k=2) == pytest.approx((1.0 + np.cos(np.pi / 4)) / 2)
+    assert recent_similarity(x, S, k=1) == pytest.approx(np.cos(np.pi / 4))
+
+
+def test_recent_similarity_uses_all_when_fewer_than_k():
+    from harness.taste import recent_similarity
+    S = np.stack([unit([0, 1]), unit([1, 0])])
+    assert recent_similarity(unit([1, 0]), S, k=5) == pytest.approx(0.5)
+
+
+def test_recent_similarity_is_nan_with_no_earlier_video():
+    from harness.taste import recent_similarity
+    assert np.isnan(recent_similarity(unit([1, 0]), np.empty((0, 2))))
+
+
+def test_recent_similarity_ignores_vector_length():
+    from harness.taste import recent_similarity
+    S = np.array([[3.0, 0.0], [0.0, 2.0]])
+    assert recent_similarity(np.array([5.0, 0.0]), S) == pytest.approx(0.5)
+
+
+def test_recent_similarity_default_k_is_five():
+    from harness.taste import recent_similarity
+    S = np.stack([unit([0, 1])] * 3 + [unit([1, 0])] * 5)
+    assert recent_similarity(unit([1, 0]), S) == pytest.approx(1.0)
+
+
+def test_cosine_to_each_returns_one_value_per_row():
+    from harness.taste import cosine_to_each
+    S = np.stack([unit([1, 0]), unit([0, 1]), unit([-1, 0])])
+    assert cosine_to_each(unit([1, 0]), S) == pytest.approx([1.0, 0.0, -1.0])
+    assert cosine_to_each(unit([1, 0]), np.empty((0, 2))).shape == (0,)
+
+
+def test_recent_share_counts_videos_within_the_threshold():
+    from harness.taste import recent_share
+    R = np.stack([unit([1, 0]), unit([1, 0.1]), unit([0, 1]), unit([-1, 0])])
+    assert recent_share(unit([1, 0]), R, threshold=0.9) == pytest.approx(0.5)
+    assert np.isnan(recent_share(unit([1, 0]), np.empty((0, 2)), threshold=0.9))
+
+
+def test_share_within_skips_missing_values():
+    from harness.taste import share_within
+    assert share_within(np.array([0.95, 0.2, np.nan, np.nan]), 0.9) == pytest.approx(0.5)
+    assert np.isnan(share_within(np.array([np.nan, np.nan]), 0.9))

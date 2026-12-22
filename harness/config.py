@@ -11,6 +11,7 @@ except ImportError:  # dotenv is optional; env vars still work
 
 # Taste
 K = 5
+RECENT_K = 5  # videos in the same session that recent similarity averages over
 BAND_TYPICAL_PCT = 75
 BAND_FAR_PCT = 25
 
