@@ -17,7 +17,7 @@ Nothing is tested yet. So far there's a hypothesis, a read of the papers and a p
 | The hypothesis and what would prove it wrong | Written: [`docs/framework.md`](docs/framework.md) |
 | What the papers say, for and against | Written: [`docs/evidence.md`](docs/evidence.md) |
 | Code that scores a video against a viewer's history (`harness/taste.py`, `harness/embed.py`) | Built and unit-tested. Never checked against real people |
-| First test, on 1.19 million randomly shown videos (KuaiRand) | Designed. No code yet |
+| First test, on 1.19 million randomly shown videos (KuaiRand) | Development run done on 1,000 viewers, exploratory only: [`docs/results/kuairand-dev.md`](docs/results/kuairand-dev.md). The confirmatory run on the other 26,285 viewers has not started |
 | Human experiment (Feed Accent: two age groups watch the same food videos in a test feed) | Protocol and preregistration drafted in [`docs/study/`](docs/study/). Not run |
 | Daily collection of public TikTok counts (`harness/corpus/`) | Running |
 
