@@ -1,0 +1,305 @@
+"""The development run, end to end: logs -> gates -> scores -> H2, H1, H5, H7 -> report.
+
+Run with `python -m harness.kuairand dev`. Every slow step is cached under data/kuairand/cache,
+so a second run only repeats what is missing. Nothing here reads KuaiRand-27K.
+
+Order matters for the freeze rule in CLAUDE.md: the embedding model is chosen from the
+content-only probe alone, then the scores are computed and saved, and only then are they joined
+to the outcome column.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import pickle
+import subprocess
+import time
+import zlib
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from harness import config
+from harness.kuairand import analysis, embed_text, gates, loader, paths, report, scores, stats
+
+CAPTION_MIN_COVERAGE = 0.90      # Gate 0, from the framework
+POWER_SLOPES = (0.05, 0.10, 0.20)  # log-odds per SD of step; the development estimate is added to these
+CONFIRMATORY_VIEWERS = 27_285 - 1_000
+SHUFFLE_SEED = 20261222
+
+
+def _jsonable(o):
+    if isinstance(o, dict):
+        return {str(k): _jsonable(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_jsonable(v) for v in o]
+    if isinstance(o, np.ndarray):
+        return None if o.size > 64 else [_jsonable(v) for v in o.tolist()]
+    if isinstance(o, (np.floating, float)):
+        return None if not np.isfinite(o) else float(o)
+    if isinstance(o, (np.integer,)):
+        return int(o)
+    if isinstance(o, (np.bool_,)):
+        return bool(o)
+    return o
+
+
+class Run:
+    def __init__(self, root: Path, log=print):
+        self.root = Path(root)
+        self.cache = self.root / "cache"
+        self.cache.mkdir(parents=True, exist_ok=True)
+        self.log = log
+        tf = self.cache / "timings.json"
+        self.timings = json.loads(tf.read_text()) if tf.exists() else {}
+
+    def timed(self, key: str, fn):
+        t0 = time.time()
+        out = fn()
+        self.timings[key] = round(time.time() - t0, 1)
+        (self.cache / "timings.json").write_text(json.dumps(self.timings, indent=1))
+        self.log(f"[{key}] {self.timings[key]:.0f} s")
+        return out
+
+    def cached(self, key: str, fn):
+        f = self.cache / f"{key}.pkl"
+        if f.exists():
+            with open(f, "rb") as fh:
+                return pickle.load(fh)
+        out = self.timed(key, fn)
+        with open(f, "wb") as fh:
+            pickle.dump(out, fh, protocol=4)
+        return out
+
+
+def gate0(log: pd.DataFrame, caps: pd.DataFrame, rows: pd.DataFrame, tabs: pd.DataFrame, screen: dict,
+          durations: pd.DataFrame) -> dict:
+    """Data gate: caption coverage, the screen split, and whether the development viewers can
+    be picked out of 27K."""
+    vids = log["video_id"].unique()
+    with_text = set(caps.loc[caps["text"].str.len() > 0, "video_id"].tolist())
+    in_file = set(caps["video_id"].tolist())
+    has = log["video_id"].isin(with_text)
+    m = caps.merge(durations, on="video_id")
+    both = m["duration"].notna() & m["video_duration"].notna()
+    agree = float((np.abs(m.loc[both, "duration"] - m.loc[both, "video_duration"]) < 1).mean()) if both.any() else float("nan")
+    pool = rows["video_id"].unique()
+    coverage = len(with_text.intersection(vids.tolist())) / max(len(vids), 1)
+    users = np.sort(log["user_id"].unique())
+    return {
+        "videos": int(len(vids)), "caption_coverage": float(coverage),
+        "caption_coverage_exposures": float(has.mean()), "videos_in_caption_file": float(np.isin(vids, list(in_file)).mean()),
+        "pool_videos": int(len(pool)), "pool_caption_coverage": float(np.isin(pool, list(with_text)).mean()),
+        "caption_pass": bool(coverage >= CAPTION_MIN_COVERAGE), "repaired_caption_rows": int(caps.attrs.get("repaired_rows", 0)),
+        "duration_agreement": agree, "duration_compared": int(both.sum()),
+        "tabs": tabs.to_dict("records"), "screen": screen,
+        "user_id_min": int(users.min()), "user_id_max": int(users.max()), "viewers": int(len(users)),
+        "zero_play_share_of_history": float((log["play_time_ms"] == 0).mean()),
+        "same_ms_share_random_rows": float((rows["lo"] != rows["pos"]).mean()) if len(rows) else float("nan"),
+        "median_batch": float(log.groupby(["user_id", "time_ms"], sort=False).size().median()),
+        # Not verified on 27K itself: that archive is not downloaded in the development run.
+        "ids_shared_per_documentation": True,
+    }
+
+
+def _dir_bytes(p: Path) -> int:
+    return sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file()) if Path(p).exists() else 0
+
+
+def _git_commit() -> str | None:
+    try:
+        r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=paths.REPO, capture_output=True, text=True)
+        dirty = subprocess.run(["git", "status", "--porcelain"], cwd=paths.REPO, capture_output=True, text=True).stdout.strip()
+        return r.stdout.strip() + (" + uncommitted changes" if dirty else "")
+    except OSError:
+        return None
+
+
+def _file_hash(obj: pd.DataFrame) -> str:
+    return hashlib.sha256(pd.util.hash_pandas_object(obj, index=True).to_numpy().tobytes()).hexdigest()
+
+
+def low_battery(floor: int = 25) -> str | None:
+    """A reason to pause a long job: the Mac is on battery below `floor` percent. None otherwise."""
+    try:
+        out = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if "Battery Power" not in out:
+        return None
+    import re
+
+    m = re.search(r"(\d+)%", out)
+    return f"on battery at {m.group(1)}%" if m and int(m.group(1)) < floor else None
+
+
+def run(root: Path | None = None, results_dir: Path | None = None, n_jobs: int = 6, n_boot: int = 1000,
+        power_sims: int = 100, check_sims: int = 0, seed: int = 0, log=print, stop_after: str | None = None,
+        confirmatory_viewers: int = CONFIRMATORY_VIEWERS, check_boot: int = 100) -> dict:
+    root = Path(root or paths.ROOT)
+    results_dir = Path(results_dir or paths.RESULTS)
+    data_dir = root / "raw" / "KuaiRand-1K"
+    captions_file = root / "raw" / "captions" / "kuairand_video_captions.csv"
+    run_ = Run(root, log)
+    started = time.time()
+    res: dict = {"fake": bool(config.FAKE), "seed": seed, "n_boot": n_boot, "commit": _git_commit()}
+
+    # ---- logs, screens, drops (no score exists yet)
+    lg = run_.timed("read_logs", lambda: loader.annotate(loader.read_logs(data_dir)))
+    tabs = loader.tab_table(lg)
+    screen = loader.screen_decision(tabs)
+    rows, counts = loader.random_rows(lg, tabs=screen["tabs_used"])
+    res["counts"] = dict(counts, log_rows=int(len(lg)), viewers=int(lg["user_id"].nunique()),
+                         videos=int(lg["video_id"].nunique()), min_history=loader.MIN_HISTORY)
+    features = pd.read_csv(data_dir / paths.VIDEO_BASIC, usecols=["video_id", "author_id", "video_duration"])
+
+    # ---- captions and Gate 0
+    caps = run_.cached("captions", lambda: embed_text.load_captions(captions_file, lg["video_id"].unique()))
+    res["gate0"] = gate0(lg, caps, rows, tabs, screen, features[["video_id", "video_duration"]])
+    log(f"Gate 0: caption coverage {res['gate0']['caption_coverage']:.3f}, screen clean: {screen['clean']}")
+
+    # ---- embedding model: content-only probe on the kept rows, nothing else
+    kept = rows[rows["keep"]]
+    pool_caps = caps[caps["video_id"].isin(kept["video_id"].unique())]
+    pool_E, pool_ok = {}, None
+    for key in embed_text.MODELS:
+        st = embed_text.build_store(run_.cache / f"store-pool-{key}", pool_caps, key, log=log)
+        r_ = st.rows_for(kept["video_id"].to_numpy())
+        pool_ok = r_ >= 0 if pool_ok is None else pool_ok & (r_ >= 0)
+        pool_E[key] = (st, r_)
+        run_.timings[f"embed_pool_{key}"] = round(st.meta["embed_seconds"], 1)
+    y_kept, u_kept = kept["y"].to_numpy()[pool_ok], kept["user_id"].to_numpy()[pool_ok]
+    mats = {k: np.asarray(st.matrix()[r_[pool_ok]], dtype=np.float32) for k, (st, r_) in pool_E.items()}
+    choice = run_.cached("model_choice", lambda: analysis.choose_model(mats, y_kept, u_kept, seed=seed))
+    author_of = features.drop_duplicates("video_id").set_index("video_id")["author_id"]
+    creators = kept["video_id"].map(author_of).fillna(-1).to_numpy()[pool_ok]
+    choice["auc_split_by_creator"] = run_.cached("model_choice_creator", lambda: {
+        k: stats.auc(y_kept, analysis.probe_cv(E, y_kept, stats.viewer_folds(creators, analysis.N_FOLDS, seed), choice["best_C"][k]))
+        for k, E in mats.items()})
+    model = choice["chosen"]
+    res["model"] = dict(choice, rows=int(pool_ok.sum()), repo=embed_text.MODELS[model]["repo"])
+    log(f"Embedding model: {model} (probe AUC {choice['auc']})")
+    del mats
+
+    # ---- embed every history video with the chosen model
+    store = embed_text.build_store(run_.cache / f"store-all-{model}", caps, model, log=log,
+                                   should_pause=None if config.FAKE else low_battery)
+    run_.timings["embed_all"] = round(store.meta["embed_seconds"], 1)
+    res["store"] = dict(store.meta, bytes=store.size_bytes())
+    if stop_after == "embed":
+        return res
+
+    # ---- scores, saved before any outcome is joined
+    va = loader.viewer_arrays(lg)
+    partner = scores.nearest_depth_partners({u: len(a["first_videos"]) for u, a in va.items()}, seed=seed)
+    sc = {}
+    for name, kw in [("own", {}), ("partner", {"partner": partner}),
+                     ("placebo", {"shuffle_seed": SHUFFLE_SEED}),
+                     ("placebo_partner", {"shuffle_seed": SHUFFLE_SEED, "partner": partner})]:
+        sc[name] = run_.cached(f"scores-{model}-{name}", lambda kw=kw: scores.score_rows(kept, va, store, n_jobs=n_jobs, **kw))
+    res["score_file_sha256"] = _file_hash(sc["own"])
+
+    # ---- join to outcomes
+    ctl = analysis.add_controls(rows)
+    creator_flag = analysis.seen_creator(lg, features[["video_id", "author_id"]])
+
+    def table(own: pd.DataFrame, other: pd.DataFrame) -> pd.DataFrame:
+        t = ctl.loc[kept.index, ["user_id", "video_id", "y", "watch_rank", "depth"] + analysis.CONTROLS].copy()
+        t["seen_creator"] = creator_flag.loc[kept.index].astype(float)
+        t = t.join(own[["s", "f", "r", "r1", "n_emb", "n_session", "has_text"] + scores.REC_COLS])
+        t["s_other"], t["f_other"] = other["s"], other["f"]
+        return t
+
+    full = table(sc["own"], sc["partner"])
+    scored = np.isfinite(full["s"].to_numpy(float)) & np.isfinite(full["f"].to_numpy(float))
+    res["counts"].update(dropped_video_without_text=int((~full["has_text"]).sum()),
+                         dropped_short_text_history=int((full["has_text"] & (full["n_emb"] < loader.MIN_HISTORY)).sum()),
+                         analysed=int(scored.sum()), viewers_analysed=int(full.loc[scored, "user_id"].nunique()),
+                         videos_analysed=int(full.loc[scored, "video_id"].nunique()),
+                         video_rate_missing=int(ctl.loc[kept.index, "video_rate_missing"].to_numpy()[scored].sum()),
+                         stay_rate=float(full.loc[scored, "y"].mean()),
+                         median_depth=float(full.loc[scored, "depth"].median()),
+                         median_text_history=float(full.loc[scored, "n_emb"].median()))
+    df = full[scored].copy()
+    df["fold"] = stats.viewer_folds(df["user_id"].to_numpy(), analysis.N_FOLDS, seed)
+    C = choice["best_C"][model]
+
+    def with_probe(t: pd.DataFrame, shuffle_seed=None):
+        E = np.asarray(store.matrix()[store.rows_for(t["video_id"].to_numpy(), shuffle_seed=shuffle_seed)], dtype=np.float32)
+        test, train = analysis.nested_probe(E, t["y"].to_numpy(), t["fold"].to_numpy(), C)
+        return test, train
+
+    probe_test, probe_train = run_.cached(f"probe-{model}", lambda: with_probe(df))
+    df["probe"] = probe_test
+    res["probe_auc_in_table"] = stats.auc(df["y"].to_numpy(), probe_test)
+
+    # ---- Gates 1 and 2
+    g1 = gates.gate1(df)
+    f_col = g1["f_used"] or "f"
+    if g1["fallback"] is not None:
+        df["f_fallback"] = g1["fallback"].pop("values")
+    res["gate1"] = g1
+    res["gate2"] = gates.gate2(df, f_col)
+    res["score_summary"] = {c: {"mean": float(df[c].mean()), "sd": float(df[c].std()),
+                                "p10": float(df[c].quantile(0.1)), "p90": float(df[c].quantile(0.9))}
+                            for c in ("s", "f", "r")}
+    res["score_rank_correlations"] = {"s_f": g1["rho"],
+                                      "s_r": float(df[["s", "r"]].corr("spearman").iloc[0, 1]),
+                                      "f_r": float(df[["f", "r"]].corr("spearman").iloc[0, 1])}
+    log(f"Gate 1: rho = {g1['rho']:.3f} (pass: {g1['pass']}); Gate 2 pass: {res['gate2']['pass']}")
+
+    # ---- the four rules, development viewers: exploratory
+    if g1["h2_testable"]:
+        res["h2"] = run_.timed("h2", lambda: analysis.h2(df, f_col, n_boot=n_boot, seed=seed))
+        half = np.array([zlib.crc32(str(int(v)).encode()) % 2 for v in df["video_id"]])
+        res["h2_pool_halves"] = [analysis.h2(df[half == h], f_col, n_boot=n_boot, seed=seed) for h in (0, 1)]
+        res["h2_watch_rank"] = analysis.h2(df, f_col, n_boot=n_boot, seed=seed, outcome="watch_rank", family="gaussian")
+    else:
+        res["h2"] = None
+    res["h1"] = run_.timed("h1", lambda: analysis.h1(df, "f", n_boot=n_boot, seed=seed))
+    res["h5"] = run_.timed("h5", lambda: analysis.h5(df, f_col, n_boot=n_boot, seed=seed))
+    res["h7"] = run_.timed("h7", lambda: analysis.h7(df, f_col, n_boot=n_boot, seed=seed, probe_train=probe_train))
+
+    # ---- Gate 3: the same rules on scores from shuffled embeddings
+    pl = table(sc["placebo"], sc["placebo_partner"])
+    pl = pl[np.isfinite(pl["s"].to_numpy(float)) & np.isfinite(pl["f"].to_numpy(float))].copy()
+    pl["fold"] = stats.viewer_folds(pl["user_id"].to_numpy(), analysis.N_FOLDS, seed)
+    pl_test, pl_train = run_.cached(f"probe-{model}-placebo", lambda: with_probe(pl, SHUFFLE_SEED))
+    pl["probe"] = pl_test
+    f_pl = "f"
+    if f_col == "f_fallback":
+        pl["f_fallback"], _ = gates.fallback_exposure(pl)
+        f_pl = "f_fallback"
+    res["gate3"] = run_.timed("gate3", lambda: gates.gate3(pl, f_pl, n_boot=n_boot, seed=seed, probe_train=pl_train))
+
+    # ---- Gate 4: power at the confirmatory size, and the false-alarm rate
+    if g1["h2_testable"]:
+        dev_slope = float(np.mean([abs(res["h2"][t][b]) for t in ("low", "high") for b in ("b_low", "b_high")]))
+        slopes = sorted(set(POWER_SLOPES) | {round(dev_slope, 4)})
+        g4 = run_.timed("gate4", lambda: gates.gate4(df, f_col, slopes, confirmatory_viewers, n_sims=power_sims,
+                                                     seed=seed, n_jobs=n_jobs, verdict_slope=round(dev_slope, 4)))
+        g4["dev_slope"] = dev_slope
+        if check_sims:
+            g4["bootstrap_check"] = run_.timed("gate4_check", lambda: gates.gate4_check(
+                df, f_col, g4["verdict_slope"], confirmatory_viewers, n_sims=check_sims, n_boot=check_boot, seed=seed,
+                n_jobs=n_jobs))
+        res["gate4"] = g4
+    else:
+        res["gate4"] = None
+
+    # ---- cost
+    res["timings"] = dict(run_.timings)
+    res["wall_seconds_this_call"] = round(time.time() - started, 1)
+    hub = Path.home() / ".cache" / "huggingface" / "hub"
+    res["disk"] = {"raw_bytes": _dir_bytes(root / "raw"), "cache_bytes": _dir_bytes(run_.cache),
+                   "models_bytes": sum(_dir_bytes(hub / ("models--" + m["repo"].replace("/", "--")))
+                                       for m in embed_text.MODELS.values())}
+    res["scoring"] = {"rows": int(len(kept)), "seconds_per_pass": run_.timings.get(f"scores-{model}-own"),
+                      "n_jobs": n_jobs}
+    (run_.cache / "results.json").write_text(json.dumps(_jsonable(res), indent=1))
+    results_dir.mkdir(parents=True, exist_ok=True)
+    out = results_dir / "kuairand-dev.md"
+    out.write_text(report.render(_jsonable(res)))
+    log(f"report written to {out}")
+    return res
