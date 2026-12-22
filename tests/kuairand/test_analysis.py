@@ -145,3 +145,10 @@ def test_probe_auc_is_cross_validated_by_viewer_and_picks_the_better_embedding()
     res = analysis.choose_model({"good": good, "bad": bad}, y, user, seed=0)
     assert res["chosen"] == "good" and res["auc"]["good"] > res["auc"]["bad"]
     assert set(res["best_C"]) == {"good", "bad"}
+
+
+def test_h2_also_reports_the_step_slope_with_nearby_exposure_in_the_model():
+    df = make_table(n_viewers=150, per_viewer=20, seed=21)
+    out = analysis.h2(df, "f", n_boot=10, seed=0)
+    lo, hi = out["pooled_with_f_ci95"]
+    assert lo < out["pooled_slope_with_f"] < hi

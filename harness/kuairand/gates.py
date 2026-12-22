@@ -24,6 +24,8 @@ COVERAGE_MIN_ROWS = 50      # Gate 2: rows each third needs in every bin
 POWER_SHIFT_SD = 0.5        # Gate 4, from the framework
 POWER_TARGET = 0.8          # Gate 4, from the framework
 FALSE_ALARM_MAX = 0.10      # Gate 4: above this the rule is flagged as reading movement that is not there
+POWER_SHIFTS = (-0.5, 0.0, 0.5)    # the peak moves down with nearby exposure, stays, or moves up (SD of step)
+MIN_PEAK_SHARE = 0.20             # false alarms are measurable only if this share of no-shift samples has both peaks
 
 
 # ---------------------------------------------------------------- Gate 1
@@ -174,17 +176,22 @@ def _one_sim(args) -> tuple:
 
 
 def gate4(df: pd.DataFrame, f_col: str, slopes: list[float], n_viewers: int, n_sims: int = 200,
-          seed: int = 0, n_jobs: int = 1, shifts=(0.0, POWER_SHIFT_SD), verdict_slope: float | None = None) -> dict:
+          seed: int = 0, n_jobs: int = 1, shifts=POWER_SHIFTS, verdict_slope: float | None = None) -> dict:
     """Power of the H2 rule at the confirmatory sample size, and its false-alarm rate.
 
-    For each slope (log-odds per SD of step) and each shift (0 = the peak stays put, 0.5 SD =
-    the planted movement), `n_sims` samples of `n_viewers` viewers are drawn from the development
-    viewers with replacement and given planted outcomes. The H2 rule is applied to each: a
-    middle peak in both thirds, and a 95% interval for delta that excludes zero. To keep this
-    affordable the interval is delta +- 1.96 SD, with the SD of delta taken across the
-    simulations of the same setting, in place of 1,000 bootstrap resamples inside every
-    simulation. With shift 0 the share that "finds movement" is a false-alarm rate.
-    `verdict_slope` picks the slope the pass/fail is read at (default: the largest given).
+    For each slope (log-odds per SD of step) and each shift (-0.5 SD = the best step shrinks
+    with nearby exposure, 0 = it stays put, +0.5 SD = it grows), `n_sims` samples of
+    `n_viewers` viewers are drawn from the development viewers with replacement and given
+    planted outcomes. The H2 rule is applied to each: a middle peak in both thirds, and a 95%
+    interval for delta that excludes zero. To keep this affordable the interval is
+    delta +- 1.96 SD, with the SD of delta taken across the simulations of the same setting,
+    in place of 1,000 bootstrap resamples inside every simulation. With a planted shift the
+    movement must also have the planted sign. With shift 0 the share that "finds movement" is
+    a false-alarm rate; it means something only if peaks are found at all, so `rule_valid` is
+    None when no no-shift setting has both peaks in MIN_PEAK_SHARE of its samples.
+
+    The framework's H2 reads either sign of delta as support for one of two accounts, so the
+    gate's power is the lower of the two directions at `verdict_slope` (default: the largest).
     """
     model = PlantedModel(df, f_col)
     jobs = [(float(sl), float(sh), int(n_viewers), int(seed * 1_000_003 + i * 7919 + a * 101 + b))
@@ -209,21 +216,27 @@ def gate4(df: pd.DataFrame, f_col: str, slopes: list[float], n_viewers: int, n_s
         delta = (g["c_high"] - g["c_low"]).to_numpy()
         sd = float(np.nanstd(delta[both], ddof=1)) if both.sum() >= 3 else float("nan")
         moved = both & (np.abs(delta) > 1.96 * sd) if np.isfinite(sd) and sd > 0 else np.zeros(len(g), bool)
-        right_sign = moved & (delta > 0) if shift > 0 else moved
+        right_sign = moved & (np.sign(delta) == np.sign(shift)) if shift != 0 else moved
         grid.append({"slope": float(slope), "shift": float(shift), "power": float(right_sign.mean()),
-                     "both_peaks": float(both.mean()),
+                     "both_peaks": float(both.mean()), "peak_low": float(g["peak_low"].mean()),
+                     "peak_high": float(g["peak_high"].mean()),
                      "delta_mean": float(np.nanmean(delta[both])) if both.any() else float("nan"),
                      "delta_sd": sd, "n_sims": int(len(g))})
     vs = float(max(slopes) if verdict_slope is None else verdict_slope)
     pick = lambda shift: next((r for r in grid if r["slope"] == vs and r["shift"] == shift), None)
-    planted, fixed = pick(POWER_SHIFT_SD), pick(0.0)
-    power = planted["power"] if planted else float("nan")
-    false_alarm = fixed["power"] if fixed else float("nan")
-    worst_false_alarm = max((r["power"] for r in grid if r["shift"] == 0.0), default=float("nan"))
+    by_direction = {name: (pick(sh)["power"] if pick(sh) else float("nan"))
+                    for name, sh in (("shrinks", min(shifts)), ("grows", max(shifts)))}
+    power = float(min(by_direction.values()))
+    fixed = [r for r in grid if r["shift"] == 0.0]
+    seen = [r for r in fixed if r["both_peaks"] >= MIN_PEAK_SHARE]
+    at_verdict = pick(0.0)
+    worst = max((r["power"] for r in seen), default=float("nan"))
     return {"grid": grid, "n_viewers": int(n_viewers), "rows_per_sim": int(res["rows"].mean()),
-            "n_sims": int(n_sims), "verdict_slope": vs, "power": float(power),
-            "pass": bool(power >= POWER_TARGET), "false_alarm": {"rate": float(false_alarm), "worst": float(worst_false_alarm)},
-            "rule_valid": bool(not (worst_false_alarm > FALSE_ALARM_MAX)), "shift_sd": POWER_SHIFT_SD}
+            "n_sims": int(n_sims), "verdict_slope": vs, "power": power, "power_by_direction": by_direction,
+            "pass": bool(power >= POWER_TARGET),
+            "false_alarm": {"rate": float(at_verdict["power"]) if at_verdict else float("nan"), "worst": float(worst),
+                            "measurable": bool(seen), "slopes_measured": [r["slope"] for r in seen]},
+            "rule_valid": (bool(worst <= FALSE_ALARM_MAX) if seen else None), "shift_sd": POWER_SHIFT_SD}
 
 
 def _check_sim(args) -> str:
@@ -236,15 +249,16 @@ def _check_sim(args) -> str:
     return analysis.h2(sim, f_col, n_boot=n_boot, seed=seed)["reading"]
 
 
-def gate4_check(df: pd.DataFrame, f_col: str, slope: float, n_viewers: int, n_sims: int = 10, n_boot: int = 100,
-                seed: int = 0, n_jobs: int = 1) -> dict:
+def gate4_check(df: pd.DataFrame, f_col: str, slopes: list[float], n_viewers: int, n_sims: int = 10,
+                n_boot: int = 100, seed: int = 0, n_jobs: int = 1, shifts=POWER_SHIFTS) -> dict:
     """A check on the shortcut in `gate4`: the full H2 rule, with its bootstrap over viewers,
-    run on a few simulated confirmatory samples. Returns how often it reads "moving step
-    supported" when the peak moves by 0.5 SD and when it stays put."""
+    run on a few simulated confirmatory samples for each slope and shift. Each case gives the
+    readings and the share that read "moving step supported"."""
     model = PlantedModel(df, f_col)
     model.f = df.loc[np.isfinite(df[f_col].to_numpy(float)), f_col].to_numpy(float)
-    jobs = [(float(slope), float(sh), int(n_viewers), int(n_boot), int(seed * 7 + 31 * i + 1000 * b), f_col)
-            for b, sh in enumerate((0.0, POWER_SHIFT_SD)) for i in range(n_sims)]
+    cases = [(float(sl), float(sh)) for sl in slopes for sh in shifts]
+    jobs = [(sl, sh, int(n_viewers), int(n_boot), int(seed * 7 + 31 * i + 1000 * b), f_col)
+            for b, (sl, sh) in enumerate(cases) for i in range(n_sims)]
     if n_jobs > 1:
         saved = {k: os.environ.get(k) for k in ("OMP_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")}
         os.environ.update(OMP_NUM_THREADS="1", VECLIB_MAXIMUM_THREADS="1")
@@ -257,7 +271,9 @@ def gate4_check(df: pd.DataFrame, f_col: str, slope: float, n_viewers: int, n_si
     else:
         _init(model)
         readings = [_check_sim(j) for j in jobs]
-    moving = np.array([r == "moving step supported" for r in readings])
-    return {"slope": float(slope), "n_sims": int(n_sims), "n_boot": int(n_boot),
-            "moving_when_fixed": float(moving[:n_sims].mean()), "moving_when_shifted": float(moving[n_sims:].mean()),
-            "readings_fixed": readings[:n_sims], "readings_shifted": readings[n_sims:]}
+    out = []
+    for b, (sl, sh) in enumerate(cases):
+        rs = readings[b * n_sims:(b + 1) * n_sims]
+        out.append({"slope": sl, "shift": sh, "readings": rs,
+                    "moving": float(np.mean([r == "moving step supported" for r in rs]))})
+    return {"n_sims": int(n_sims), "n_boot": int(n_boot), "cases": out}

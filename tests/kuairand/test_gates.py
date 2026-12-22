@@ -49,10 +49,21 @@ def test_gate4_power_rises_with_the_planted_slope_and_reports_false_alarms():
     df = make_table(n_viewers=120, per_viewer=20, seed=13)
     out = gates.gate4(df, "f", slopes=[0.0, 1.5], n_viewers=600, n_sims=12, seed=0, n_jobs=1)
     by = {(r["slope"], r["shift"]): r for r in out["grid"]}
+    assert set(by) == {(sl, sh) for sl in (0.0, 1.5) for sh in (-0.5, 0.0, 0.5)}     # both directions and no shift
     assert by[(1.5, 0.5)]["power"] > by[(0.0, 0.5)]["power"]
-    assert by[(1.5, 0.5)]["both_peaks"] >= 0.9
+    assert by[(1.5, 0.5)]["both_peaks"] >= 0.9 and by[(1.5, -0.5)]["both_peaks"] >= 0.9
     assert (1.5, 0.0) in by and 0 <= by[(1.5, 0.0)]["power"] <= 1     # the false-alarm rate for a peak that stays put
     assert out["n_viewers"] == 600 and out["rows_per_sim"] > 0
+    assert set(out["power_by_direction"]) == {"shrinks", "grows"}
+    assert out["power"] == min(out["power_by_direction"].values())                   # the gate needs both directions
+
+
+def test_gate4_says_when_false_alarms_cannot_be_measured():
+    # No peak is ever found when nothing is planted, so the rule cannot read movement: that is
+    # no evidence that the rule is sound, and the result must say so.
+    df = make_table(n_viewers=120, per_viewer=20, seed=13)
+    out = gates.gate4(df, "f", slopes=[0.0], n_viewers=300, n_sims=8, seed=0, n_jobs=1)
+    assert out["rule_valid"] is None and out["false_alarm"]["measurable"] is False
 
 
 def test_planted_outcomes_keep_the_stay_rate_and_shift_the_peak():
@@ -83,6 +94,7 @@ def test_gate4_exposes_false_alarms_when_step_and_exposure_are_correlated():
 
 def test_gate4_check_runs_the_full_rule_on_simulated_samples():
     df = make_table(n_viewers=100, per_viewer=20, seed=16, corr=0.0)
-    out = gates.gate4_check(df, "f", slope=1.5, n_viewers=400, n_sims=3, n_boot=20, seed=0, n_jobs=1)
-    assert 0 <= out["moving_when_fixed"] <= 1 and 0 <= out["moving_when_shifted"] <= 1
-    assert len(out["readings_fixed"]) == 3 and len(out["readings_shifted"]) == 3
+    out = gates.gate4_check(df, "f", slopes=[1.5], n_viewers=400, n_sims=3, n_boot=20, seed=0, n_jobs=1)
+    assert [(c["slope"], c["shift"]) for c in out["cases"]] == [(1.5, -0.5), (1.5, 0.0), (1.5, 0.5)]
+    for c in out["cases"]:
+        assert len(c["readings"]) == 3 and 0 <= c["moving"] <= 1

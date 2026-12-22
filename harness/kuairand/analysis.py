@@ -178,6 +178,8 @@ def h2(df: pd.DataFrame, f_col: str = "f", n_boot: int = 1000, seed: int = 0, ou
     Xp = np.column_stack([np.ones(len(zs)), zs, Z])
     pooled = stats.fit(Xp, y, users, family)
     delta = res["high"]["c"] - res["low"]["c"]
+    # the same pooled slope with nearby exposure in the model: how much of it is step's own
+    with_f = stats.fit(np.column_stack([Xp, _z(f)]), y, users, family)
 
     boot = stats.ViewerBootstrap(users, seed)
     deltas, pooled_draws = [], []
@@ -203,6 +205,8 @@ def h2(df: pd.DataFrame, f_col: str = "f", n_boot: int = 1000, seed: int = 0, ou
     shapes = {res["low"]["shape"], res["high"]["shape"]}
     return {"low": res["low"], "high": res["high"], "delta": float(delta), "delta_ci95": ci95,
             "delta_ci90": ci90, "pooled_slope": float(pooled.beta[1]), "pooled_ci95": pooled_ci,
+            "pooled_slope_with_f": float(with_f.beta[1]),
+            "pooled_with_f_ci95": [float(with_f.beta[1] - 1.96 * with_f.se[1]), float(with_f.beta[1] + 1.96 * with_f.se[1])],
             "reading": reading, "direction": direction, "valley_seen": "valley" in shapes,
             "f_cuts": [float(c) for c in cut], "step_middle80": [float(lo80), float(hi80)],
             "n": int(len(df)), "n_low": int((third == 0).sum()), "n_high": int((third == 2).sum()),
