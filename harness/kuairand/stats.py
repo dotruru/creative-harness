@@ -240,3 +240,112 @@ def two_lines(x, y, Z, groups, family: str = "logit", alpha: float = 0.05) -> di
     out.update(shape=shape, looked_for=looks_for, x_most=float(x[mid][int(np.argmax(yhat) if looks_for == "peak" else np.argmin(yhat))]),
                flat_lo=float(xflat.min()), flat_hi=float(xflat.max()), x10=float(x10), x90=float(x90), n=int(n))
     return out
+
+
+# ---------------------------------------------------------------- one model for a moving break
+
+MOVE_GRID_C0 = (0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85)   # quantiles of x tried as a start for c0
+MOVE_GRID_D = (-0.6, -0.3, 0.0, 0.3, 0.6)                          # starts for d
+MOVE_GRID_ROWS = 150_000                                           # the start search uses at most this many rows
+MOVE_MAX_D = 3.0
+
+
+def _loglik(y: np.ndarray, eta: np.ndarray, family: str) -> float:
+    if family == "gaussian":
+        return float(-0.5 * np.sum((y - eta) ** 2))
+    return float(np.sum(y * eta - np.logaddexp(0.0, eta)))
+
+
+def _hinge(x, f, Z, c0: float, d: float):
+    u = x - c0 - d * f
+    return u, _design([np.minimum(u, 0.0), np.maximum(u, 0.0), f, Z], len(x))
+
+
+def _profile(x, f, y, Z, c0, d, family, start=None):
+    """The other coefficients at their best for a given (c0, d), and the log-likelihood."""
+    u, X = _hinge(x, f, Z, c0, d)
+    beta = fit(X, y, None, family, start=start).beta
+    return u, X, beta, _loglik(y, X @ beta, family)
+
+
+def moving_break(x, f, y, Z, groups, family: str = "logit", start: tuple[float, float] | None = None,
+                 max_iter: int = 60) -> dict:
+    """Two lines in x that meet at a break which moves with f:
+
+        y ~ b_low * min(u, 0) + b_high * max(u, 0) + f + Z,   u = x - (c0 + d * f)
+
+    `d` is how far the break moves for each unit of f. This is the model in step 3 of the H2
+    rule in docs/framework.md and is this project's own proposal. It is a segmented regression
+    (Muggeo 2003, "Estimating regression models with unknown break-points", Statistics in
+    Medicine 22; abstract read) with the break written as a line in f.
+
+    Fitted by maximum likelihood. For a given (c0, d) the other coefficients are an ordinary
+    regression; (c0, d) move by damped Gauss-Newton steps on that profile, started from the best
+    point of a small grid unless `start` is given. Standard errors come from the cluster
+    sandwich over all coefficients at the optimum, so they are Wald errors: without a bend
+    (b_low = b_high) the break is not identified and they are very large.
+    """
+    x, f, y = (np.asarray(v, float) for v in (x, f, y))
+    n = len(x)
+    Z = None if Z is None else np.asarray(Z, float).reshape(n, -1)
+    lo_c, hi_c = np.quantile(x, [0.02, 0.98])
+    if start is None:
+        take = slice(None) if n <= MOVE_GRID_ROWS else np.arange(0, n, int(np.ceil(n / MOVE_GRID_ROWS)))
+        xs, fs, ys, Zs = x[take], f[take], y[take], (None if Z is None else Z[take])
+        best, warm = None, None
+        for c0 in np.quantile(xs, MOVE_GRID_C0):
+            for d in MOVE_GRID_D:
+                _, _, warm, ll = _profile(xs, fs, ys, Zs, float(c0), float(d), family, warm)
+                if best is None or ll > best[0]:
+                    best = (ll, float(c0), float(d))
+        _, c0, d = best
+    else:
+        c0, d = float(start[0]), float(start[1])
+    u, X, beta, ll = _profile(x, f, y, Z, c0, d, family)
+    lam, converged = 1e-2, False
+    for _ in range(max_iter):
+        eta = X @ beta
+        if family == "gaussian":
+            w, resid = np.ones(n), y - eta
+        else:
+            p = _sigmoid(eta)
+            w, resid = np.maximum(p * (1 - p), 1e-10), y - p
+        g0 = -np.where(u < 0, beta[1], beta[2])            # d eta / d c0
+        J = np.column_stack([X, g0, g0 * f])
+        A = (J * w[:, None]).T @ J
+        grad = J.T @ resid
+        moved = False
+        while lam < 1e8:
+            step = np.linalg.solve(A + lam * np.diag(np.diag(A)) + _RIDGE * np.eye(len(A)), grad)
+            c_new = float(np.clip(c0 + step[-2], lo_c, hi_c))
+            d_new = float(np.clip(d + step[-1], -MOVE_MAX_D, MOVE_MAX_D))
+            u2, X2, beta2, ll2 = _profile(x, f, y, Z, c_new, d_new, family, beta)
+            if ll2 > ll:
+                gain, shift = ll2 - ll, max(abs(c_new - c0), abs(d_new - d))
+                c0, d, u, X, beta, ll, moved = c_new, d_new, u2, X2, beta2, ll2, True
+                lam = max(lam / 3.0, 1e-6)
+                break
+            lam *= 5.0
+        if not moved or (gain < 1e-9 * n and shift < 1e-5):
+            converged = True
+            break
+    eta = X @ beta
+    if family == "gaussian":
+        w, resid = np.ones(n), y - eta
+    else:
+        p = _sigmoid(eta)
+        w, resid = np.maximum(p * (1 - p), 1e-10), y - p
+    g0 = -np.where(u < 0, beta[1], beta[2])
+    J = np.column_stack([X, g0, g0 * f])
+    A = (J * w[:, None]).T @ J
+    bread = np.linalg.pinv(A + _RIDGE * np.eye(len(A)) * max(np.trace(A) / len(A), 1.0), hermitian=True)
+    S = _cluster_sums(J * resid[:, None], np.asarray(groups))
+    G = len(S)
+    cov = bread @ (S.T @ S) @ bread * (G / max(G - 1, 1))
+    se = np.sqrt(np.maximum(np.diag(cov), 0.0))
+    z = beta[1:3] / np.where(se[1:3] > 0, se[1:3], np.inf)
+    pval = 2 * norm.sf(np.abs(z))
+    return {"c0": float(c0), "d": float(d), "se_c0": float(se[-2]), "se_d": float(se[-1]),
+            "b_low": float(beta[1]), "b_high": float(beta[2]), "se_low": float(se[1]), "se_high": float(se[2]),
+            "p_low": float(pval[0]), "p_high": float(pval[1]), "loglik": float(ll), "converged": bool(converged),
+            "at_bound": bool(c0 in (lo_c, hi_c) or abs(d) >= MOVE_MAX_D), "n": int(n)}

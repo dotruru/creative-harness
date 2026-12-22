@@ -22,6 +22,7 @@ FALLBACK_QUANTILE = 0.75    # Gate 1 fallback: the "fixed distance" is this quan
 COVERAGE_BINS = 8           # Gate 2: equal-width bins across the middle 80% of step
 COVERAGE_MIN_ROWS = 50      # Gate 2: rows each third needs in every bin
 POWER_SHIFT_SD = 0.5        # Gate 4, from the framework
+POWER_SLOPE = 0.10          # Gate 4: slope of the planted peak on each side, log-odds per SD (framework, change 6)
 POWER_TARGET = 0.8          # Gate 4, from the framework
 FALSE_ALARM_MAX = 0.10      # Gate 4: above this the rule is flagged as reading movement that is not there
 POWER_SHIFTS = (-0.5, 0.0, 0.5)    # the peak moves down with nearby exposure, stays, or moves up (SD of step)
@@ -78,32 +79,54 @@ def gate2(df: pd.DataFrame, f_col: str) -> dict:
 
 # ---------------------------------------------------------------- Gate 3
 
-def gate3(df: pd.DataFrame, f_col: str, n_boot: int = 1000, seed: int = 0, probe_train: dict | None = None) -> dict:
-    """Placebo: `df` holds scores computed from embeddings shuffled across videos. Every effect
-    is estimated as in the real run and its 95% interval must include zero."""
-    effects = []
+PLACEBO_SHUFFLES = 20        # Gate 3, from the framework (change 5)
+PLACEBO_CHANCE = 0.05        # how often a sound rule is wrong on a placebo
+PLACEBO_GATE_ERROR = 0.02    # the gate may fail a sound rule at most this often
 
-    def add(name, est, ci):
-        lo, hi = float(ci[0]), float(ci[1])
-        effects.append({"effect": name, "estimate": float(est), "ci95": (lo, hi),
-                        "includes_zero": bool(np.isnan(lo) or (lo <= 0 <= hi))})
 
-    two = analysis.h2(df, f_col, n_boot=n_boot, seed=seed)
-    for third in ("low", "high"):
-        for side in ("low", "high"):
-            b, se = two[third][f"b_{side}"], two[third][f"se_{side}"]
-            add(f"H2 slope, {third} third, {'below' if side == 'low' else 'above'} the break",
-                b, (b - 1.96 * se, b + 1.96 * se))
-    add("H2 pooled slope of step", two["pooled_slope"], two["pooled_ci95"])
+def placebo_allowed(n_shuffles: int) -> int:
+    """How many of `n_shuffles` placebo runs may come out non-null for one rule. The smallest
+    count that a rule wrong PLACEBO_CHANCE of the time exceeds in at most PLACEBO_GATE_ERROR of
+    gates. For 20 shuffles this is 3 (exceeded in 1.6% of gates), the framework's number."""
+    from scipy.stats import binom
+
+    for k in range(n_shuffles + 1):
+        if binom.sf(k, n_shuffles, PLACEBO_CHANCE) <= PLACEBO_GATE_ERROR:
+            return max(k, 1)
+    return n_shuffles
+
+
+def placebo_readings(df: pd.DataFrame, f_col: str, n_boot: int = 1000, seed: int = 0, probe_train: dict | None = None) -> dict:
+    """The four rules on one placebo table: `df` holds scores computed from embeddings shuffled
+    across videos. Returns each rule's reading with its estimate and interval."""
+    two = analysis.h2(df, f_col, n_boot=n_boot, seed=seed, boot_move=False)
     five = analysis.h5(df, f_col, n_boot=n_boot, seed=seed)
-    add("H5 coefficient of r", five["coef"], five["ci95"])
     seven = analysis.h7(df, f_col, n_boot=n_boot, seed=seed, probe_train=probe_train)
-    add("H7 gain in log-loss", seven["gain_log_loss"], seven["ci95"])
+    out = {"h2_reading": two["reading"], "h2_null": bool(two["reading"] == "no relation"),
+           "h2_pooled_slope": two["pooled_slope"], "h2_pooled_ci95": list(two["pooled_ci95"]),
+           "h2_shapes": [two["low"]["shape"], two["high"]["shape"]],
+           "h5_supported": bool(five["supported"]), "h5_coef": five["coef"], "h5_ci95": list(five["ci95"]),
+           "h7_supported": bool(seven["supported"]), "h7_gain": seven["gain_log_loss"], "h7_ci95": list(seven["ci95"]),
+           "h1_supported": None, "n": int(len(df))}
     if "s_other" in df:
         one = analysis.h1(df, "f", n_boot=n_boot, seed=seed)
-        add("H1 difference in log-loss", one["diff_log_loss"], one["ci95"])
-    return {"pass": bool(all(e["includes_zero"] for e in effects)), "effects": effects,
-            "h2_reading": two["reading"], "n": int(len(df))}
+        out.update(h1_supported=bool(one["supported"]), h1_diff=one["diff_log_loss"], h1_ci95=list(one["ci95"]))
+    return out
+
+
+def gate3(shuffles: list[dict]) -> dict:
+    """Placebo: the gate is judged on readings, not on single coefficients. `shuffles` holds one
+    `placebo_readings` result per shuffle of the embeddings. It passes if each of these happens
+    in at most `placebo_allowed(n)` shuffles: an H2 reading other than "no relation", H1
+    supported, H5 supported, H7 supported."""
+    n = len(shuffles)
+    allowed = placebo_allowed(n)
+    hits = {"H2 reading other than no relation": sum(not r["h2_null"] for r in shuffles),
+            "H1 supported": sum(bool(r["h1_supported"]) for r in shuffles),
+            "H5 supported": sum(bool(r["h5_supported"]) for r in shuffles),
+            "H7 supported": sum(bool(r["h7_supported"]) for r in shuffles)}
+    return {"pass": bool(all(v <= allowed for v in hits.values())), "hits": hits, "allowed": int(allowed),
+            "n_shuffles": int(n), "shuffles": shuffles, "needed_shuffles": PLACEBO_SHUFFLES}
 
 
 # ---------------------------------------------------------------- Gate 4
@@ -111,14 +134,17 @@ def gate3(df: pd.DataFrame, f_col: str, n_boot: int = 1000, seed: int = 0, probe
 class PlantedModel:
     """Simulated outcomes built from the development rows. The log-odds of staying keep the
     fitted effect of the controls and of nearby exposure, and gain an inverted V in step:
-    -slope * |step - c|, with c at the median step for the middle third of nearby exposure,
-    shift/2 lower for the low third and shift/2 higher for the high third (step in SD).
+    -slope * |step - c|. The break c is a line in nearby exposure through the median step,
+    steep enough that its mean in the high third is `shift` SD of step above its mean in the
+    low third. That is the quantity delta estimates in the H2 rule.
     The intercept is reset so the mean stay rate matches the development rows."""
 
     def __init__(self, df: pd.DataFrame, f_col: str):
         df = df[np.isfinite(df[f_col].to_numpy(float))]
         self.zs = analysis._z(df["s"])
         f = df[f_col].to_numpy(float)
+        self.f = f
+        self.zf = analysis._z(f)
         self.third = np.digitize(f, np.quantile(f, [1 / 3, 2 / 3]))
         self.Z = df[analysis.CONTROLS].to_numpy(float)
         self.users = df["user_id"].to_numpy()
@@ -127,11 +153,12 @@ class PlantedModel:
         X = np.column_stack([np.ones(len(df)), self.Z, analysis._z(f)])
         self.base = X @ stats.fit(X, y).beta
         self.c0 = float(np.median(self.zs))
+        self.gap = analysis.third_gap(self.zf, self.third)
         self.lo80, self.hi80 = (float(v) for v in np.quantile(self.zs, [0.1, 0.9]))
         self._offsets: dict = {}
 
     def _eta(self, slope: float, shift: float) -> np.ndarray:
-        c = self.c0 + shift * (self.third - 1) / 2.0
+        c = self.c0 + (shift / self.gap) * self.zf
         eta = self.base - slope * np.abs(self.zs - c)
         key = (slope, shift)
         if key not in self._offsets:
@@ -158,20 +185,33 @@ def _init(model: PlantedModel) -> None:
     _MODEL = model
 
 
+SIM_COLS = ["peak_low", "c_low", "peak_high", "c_high", "delta", "delta_se", "model_peak", "rows"]
+
+
 def _one_sim(args) -> tuple:
+    """One simulated confirmatory sample -> the parts of the H2 rule: a peak in each third
+    (two-lines test), and delta with its Wald error from the one model on all rows."""
     slope, shift, n_viewers, seed = args
     m = _MODEL
     rng = np.random.default_rng(seed)
     idx, cl = stats.ViewerBootstrap(m.users, seed).draw(n_viewers)
     y = m.draw(idx, slope, shift, rng)
+    zs, zf, Z, third = m.zs[idx], m.zf[idx], m.Z[idx], m.third[idx]
     out = []
     for t in (0, 2):
-        k = m.third[idx] == t
+        k = third == t
         try:
-            r = stats.two_lines(m.zs[idx][k], y[k], m.Z[idx][k], cl[k])
+            r = stats.two_lines(zs[k], y[k], Z[k], cl[k])
             out += [bool(r["shape"] == "peak" and m.lo80 <= r["c"] <= m.hi80), r["c"]]
         except (np.linalg.LinAlgError, ValueError):
             out += [False, np.nan]
+    try:
+        mv = stats.moving_break(zs, zf, y, Z, cl)
+        gap = analysis.third_gap(zf, third)
+        out += [mv["d"] * gap, mv["se_d"] * abs(gap),
+                bool(mv["b_low"] > 0 > mv["b_high"] and mv["p_low"] < 0.05 and mv["p_high"] < 0.05)]
+    except (np.linalg.LinAlgError, ValueError):
+        out += [np.nan, np.nan, False]
     return (*out, len(idx))
 
 
@@ -182,16 +222,23 @@ def gate4(df: pd.DataFrame, f_col: str, slopes: list[float], n_viewers: int, n_s
     For each slope (log-odds per SD of step) and each shift (-0.5 SD = the best step shrinks
     with nearby exposure, 0 = it stays put, +0.5 SD = it grows), `n_sims` samples of
     `n_viewers` viewers are drawn from the development viewers with replacement and given
-    planted outcomes. The H2 rule is applied to each: a middle peak in both thirds, and a 95%
-    interval for delta that excludes zero. To keep this affordable the interval is
-    delta +- 1.96 SD, with the SD of delta taken across the simulations of the same setting,
-    in place of 1,000 bootstrap resamples inside every simulation. With a planted shift the
-    movement must also have the planted sign. With shift 0 the share that "finds movement" is
-    a false-alarm rate; it means something only if peaks are found at all, so `rule_valid` is
-    None when no no-shift setting has both peaks in MIN_PEAK_SHARE of its samples.
+    planted outcomes. The H2 rule is applied to each: a middle peak in both thirds (two-lines
+    test), and a 95% interval for delta that excludes zero, with delta from the one model on
+    all rows. To keep this affordable the interval is the Wald interval from the model's
+    viewer-clustered error, in place of 1,000 bootstrap resamples inside every simulation;
+    `gate4_check` runs the bootstrap on a few samples. With a planted shift the movement must
+    also have the planted sign. With shift 0 the share that reads movement is a false alarm.
 
-    The framework's H2 reads either sign of delta as support for one of two accounts, so the
-    gate's power is the lower of the two directions at `verdict_slope` (default: the largest).
+    Two parts are also reported on their own, because the rule needs both: `moved`, the share
+    where delta's interval excludes zero (with the planted sign), whatever the two-lines test
+    said; and `model_peak`, the share where the one model itself has a rising then falling
+    slope, each significant. Neither is part of the rule.
+
+    The gate is read at `verdict_slope` (default POWER_SLOPE when it is among `slopes`, else the
+    largest). Power is the lower of the two directions, because the framework reads either sign
+    of delta as support for one of two accounts. The false-alarm rate of the whole rule means
+    something only if peaks are found at all: `rule_valid` is None when the no-shift samples at
+    the verdict slope have both peaks in under MIN_PEAK_SHARE of cases.
     """
     model = PlantedModel(df, f_col)
     jobs = [(float(sl), float(sh), int(n_viewers), int(seed * 1_000_003 + i * 7919 + a * 101 + b))
@@ -201,42 +248,53 @@ def gate4(df: pd.DataFrame, f_col: str, slopes: list[float], n_viewers: int, n_s
         os.environ.update(OMP_NUM_THREADS="1", VECLIB_MAXIMUM_THREADS="1")
         try:
             with ProcessPoolExecutor(max_workers=n_jobs, initializer=_init, initargs=(model,)) as pool:
-                results = list(pool.map(_one_sim, jobs, chunksize=4))
+                results = list(pool.map(_one_sim, jobs, chunksize=2))
         finally:
             for k, v in saved.items():
                 os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     else:
         _init(model)
         results = [_one_sim(j) for j in jobs]
-    res = pd.DataFrame(results, columns=["peak_low", "c_low", "peak_high", "c_high", "rows"])
+    res = pd.DataFrame(results, columns=SIM_COLS)
     res["slope"], res["shift"] = [j[0] for j in jobs], [j[1] for j in jobs]
     grid = []
     for (slope, shift), g in res.groupby(["slope", "shift"], sort=True):
-        both = (g["peak_low"] & g["peak_high"]).to_numpy()
-        delta = (g["c_high"] - g["c_low"]).to_numpy()
-        sd = float(np.nanstd(delta[both], ddof=1)) if both.sum() >= 3 else float("nan")
-        moved = both & (np.abs(delta) > 1.96 * sd) if np.isfinite(sd) and sd > 0 else np.zeros(len(g), bool)
-        right_sign = moved & (np.sign(delta) == np.sign(shift)) if shift != 0 else moved
-        grid.append({"slope": float(slope), "shift": float(shift), "power": float(right_sign.mean()),
+        both = (g["peak_low"] & g["peak_high"]).to_numpy(bool)
+        delta, se = g["delta"].to_numpy(float), g["delta_se"].to_numpy(float)
+        excl = np.isfinite(delta) & np.isfinite(se) & (np.abs(delta) > 1.96 * se)
+        moved = excl & (np.sign(delta) == np.sign(shift)) if shift != 0 else excl
+        grid.append({"slope": float(slope), "shift": float(shift), "power": float((both & moved).mean()),
                      "both_peaks": float(both.mean()), "peak_low": float(g["peak_low"].mean()),
-                     "peak_high": float(g["peak_high"].mean()),
-                     "delta_mean": float(np.nanmean(delta[both])) if both.any() else float("nan"),
-                     "delta_sd": sd, "n_sims": int(len(g))})
-    vs = float(max(slopes) if verdict_slope is None else verdict_slope)
+                     "peak_high": float(g["peak_high"].mean()), "moved": float(moved.mean()),
+                     "model_peak": float(g["model_peak"].mean()),
+                     "model_peak_and_moved": float((g["model_peak"].to_numpy(bool) & moved).mean()),
+                     "delta_mean": float(np.nanmean(delta)) if np.isfinite(delta).any() else float("nan"),
+                     "delta_sd": float(np.nanstd(delta, ddof=1)) if np.isfinite(delta).sum() >= 3 else float("nan"),
+                     "delta_se_mean": float(np.nanmean(se)) if np.isfinite(se).any() else float("nan"),
+                     "break_gap_mean": float(np.nanmean((g["c_high"] - g["c_low"]).to_numpy(float))),
+                     "n_sims": int(len(g))})
+    if verdict_slope is None:
+        verdict_slope = POWER_SLOPE if any(abs(sl - POWER_SLOPE) < 1e-12 for sl in slopes) else max(slopes)
+    vs = float(verdict_slope)
     pick = lambda shift: next((r for r in grid if r["slope"] == vs and r["shift"] == shift), None)
     by_direction = {name: (pick(sh)["power"] if pick(sh) else float("nan"))
                     for name, sh in (("shrinks", min(shifts)), ("grows", max(shifts)))}
+    moved_by_direction = {name: (pick(sh)["moved"] if pick(sh) else float("nan"))
+                          for name, sh in (("shrinks", min(shifts)), ("grows", max(shifts)))}
     power = float(min(by_direction.values()))
     fixed = [r for r in grid if r["shift"] == 0.0]
-    seen = [r for r in fixed if r["both_peaks"] >= MIN_PEAK_SHARE]
     at_verdict = pick(0.0)
-    worst = max((r["power"] for r in seen), default=float("nan"))
+    measurable = bool(at_verdict and at_verdict["both_peaks"] >= MIN_PEAK_SHARE)
+    rate = float(at_verdict["power"]) if at_verdict else float("nan")
     return {"grid": grid, "n_viewers": int(n_viewers), "rows_per_sim": int(res["rows"].mean()),
             "n_sims": int(n_sims), "verdict_slope": vs, "power": power, "power_by_direction": by_direction,
-            "pass": bool(power >= POWER_TARGET),
-            "false_alarm": {"rate": float(at_verdict["power"]) if at_verdict else float("nan"), "worst": float(worst),
-                            "measurable": bool(seen), "slopes_measured": [r["slope"] for r in seen]},
-            "rule_valid": (bool(worst <= FALSE_ALARM_MAX) if seen else None), "shift_sd": POWER_SHIFT_SD}
+            "moved_by_direction": moved_by_direction, "pass": bool(power >= POWER_TARGET),
+            "false_alarm": {"rate": rate, "measurable": measurable,
+                            "worst": float(max((r["power"] for r in fixed), default=float("nan"))),
+                            "moved": float(at_verdict["moved"]) if at_verdict else float("nan"),
+                            "moved_worst": float(max((r["moved"] for r in fixed), default=float("nan"))),
+                            "max": FALSE_ALARM_MAX},
+            "rule_valid": (bool(rate <= FALSE_ALARM_MAX) if measurable else None), "shift_sd": POWER_SHIFT_SD}
 
 
 def _check_sim(args) -> str:
@@ -246,7 +304,7 @@ def _check_sim(args) -> str:
     y = m.draw(idx, slope, shift, np.random.default_rng(seed))
     sim = pd.DataFrame(m.Z[idx], columns=analysis.CONTROLS)
     sim["user_id"], sim["y"], sim["s"], sim[f_col] = cl, y, m.zs[idx], m.f[idx]
-    return analysis.h2(sim, f_col, n_boot=n_boot, seed=seed)["reading"]
+    return analysis.h2(sim, f_col, n_boot=n_boot, seed=seed, boot_move=False)["reading"]
 
 
 def gate4_check(df: pd.DataFrame, f_col: str, slopes: list[float], n_viewers: int, n_sims: int = 10,
@@ -255,7 +313,6 @@ def gate4_check(df: pd.DataFrame, f_col: str, slopes: list[float], n_viewers: in
     run on a few simulated confirmatory samples for each slope and shift. Each case gives the
     readings and the share that read "moving step supported"."""
     model = PlantedModel(df, f_col)
-    model.f = df.loc[np.isfinite(df[f_col].to_numpy(float)), f_col].to_numpy(float)
     cases = [(float(sl), float(sh)) for sl in slopes for sh in shifts]
     jobs = [(sl, sh, int(n_viewers), int(n_boot), int(seed * 7 + 31 * i + 1000 * b), f_col)
             for b, (sl, sh) in enumerate(cases) for i in range(n_sims)]

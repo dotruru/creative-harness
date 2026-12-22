@@ -13,6 +13,7 @@ def main(argv=None) -> None:
     d.add_argument("--n-boot", type=int, default=1000)
     d.add_argument("--power-sims", type=int, default=100)
     d.add_argument("--check-sims", type=int, default=0, help="simulated samples for the full-rule power check")
+    d.add_argument("--shuffles", type=int, default=None, help="placebo shuffles for Gate 3 (default: the framework's 20)")
     d.add_argument("--seed", type=int, default=0)
     d.add_argument("--stop-after", choices=["embed"], default=None)
     a = ap.parse_args(argv)
@@ -23,8 +24,9 @@ def main(argv=None) -> None:
     else:
         from harness.kuairand import pipeline
 
+        extra = {} if a.shuffles is None else {"n_shuffles": a.shuffles}
         pipeline.run(n_jobs=a.n_jobs, n_boot=a.n_boot, power_sims=a.power_sims, check_sims=a.check_sims,
-                     seed=a.seed, stop_after=a.stop_after)
+                     seed=a.seed, stop_after=a.stop_after, **extra)
 
 
 if __name__ == "__main__":

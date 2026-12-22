@@ -132,3 +132,57 @@ def test_interrupted_regression_gives_the_two_slopes_at_a_fixed_break():
     x, y, Z, g = _peak_data(6000, peak=0.3)
     r = stats.interrupted(x, y, Z, 0.3, g)
     assert r["b_low"] == pytest.approx(1.2, abs=0.25) and r["b_high"] == pytest.approx(-1.2, abs=0.25)
+
+
+def _moving_data(c0=0.2, d=0.4, slope=1.0, corr=-0.6, n_viewers=400, per=40, seed=0, kind="peak", family="logit"):
+    """A peak in x whose place is c0 + d * f, with x and f correlated as step and nearby
+    exposure are in the data."""
+    rng = np.random.default_rng(seed)
+    n = n_viewers * per
+    g = np.repeat(np.arange(n_viewers), per)
+    x = rng.standard_normal(n)
+    f = corr * x + np.sqrt(1 - corr**2) * rng.standard_normal(n)
+    z = rng.standard_normal(n)
+    shape = -slope * np.abs(x - c0 - d * f) if kind == "peak" else -0.5 * x
+    eta = 0.3 + shape + 0.4 * f + 0.5 * z
+    if family == "gaussian":
+        return x, f, eta + rng.standard_normal(n) * 0.5, z[:, None], g
+    return x, f, (rng.random(n) < 1 / (1 + np.exp(-eta))).astype(float), z[:, None], g
+
+
+def test_moving_break_recovers_a_planted_peak_and_how_far_it_moves():
+    x, f, y, Z, g = _moving_data(c0=0.2, d=0.4)
+    r = stats.moving_break(x, f, y, Z, g)
+    assert r["c0"] == pytest.approx(0.2, abs=0.15) and r["d"] == pytest.approx(0.4, abs=0.15)
+    assert r["b_low"] > 0 > r["b_high"] and r["p_low"] < 0.05 and r["p_high"] < 0.05
+    assert 0 < r["se_d"] < 0.1 and abs(r["d"] - 0.4) < 3 * r["se_d"]
+
+
+def test_moving_break_reads_the_sign_of_the_movement():
+    r = stats.moving_break(*_moving_data(c0=0.0, d=-0.4, seed=1))
+    assert r["d"] + 1.96 * r["se_d"] < 0
+
+
+def test_moving_break_sees_no_movement_when_the_peak_stays_put():
+    # step and nearby exposure correlated at -0.7, the case where comparing break points between
+    # thirds reads movement that is not there
+    hits = 0
+    for seed in range(6):
+        r = stats.moving_break(*_moving_data(c0=0.1, d=0.0, corr=-0.7, seed=10 + seed))
+        hits += abs(r["d"]) > 1.96 * r["se_d"]
+        assert abs(r["d"]) < 0.2
+    assert hits <= 1
+
+
+def test_moving_break_without_a_bend_gives_no_evidence_of_movement():
+    r = stats.moving_break(*_moving_data(kind="line", seed=3))
+    assert not (r["b_low"] > 0 > r["b_high"] and r["p_low"] < 0.05 and r["p_high"] < 0.05)
+    assert np.isfinite(r["d"]) and np.isfinite(r["c0"])
+
+
+def test_moving_break_works_for_a_continuous_outcome_and_restarts_from_a_given_start():
+    x, f, y, Z, g = _moving_data(c0=-0.1, d=0.3, family="gaussian", seed=4)
+    r = stats.moving_break(x, f, y, Z, g, family="gaussian")
+    assert r["c0"] == pytest.approx(-0.1, abs=0.1) and r["d"] == pytest.approx(0.3, abs=0.1)
+    again = stats.moving_break(x, f, y, Z, g, family="gaussian", start=(r["c0"], r["d"]))
+    assert again["d"] == pytest.approx(r["d"], abs=1e-3)

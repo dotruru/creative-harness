@@ -80,14 +80,55 @@ def test_h2_reads_noise_as_no_relation():
 
 def test_h2_reading_table_covers_every_case():
     peak, flat = {"peak": True, "shape": "peak"}, {"peak": False, "shape": "none"}
+    valley = {"peak": False, "shape": "valley"}
+    up, down = dict(flat, lin_slope=0.3, lin_p=0.001), dict(flat, lin_slope=-0.3, lin_p=0.001)
+    nan = (np.nan, np.nan)
     r = analysis.h2_reading
     assert r(peak, peak, (0.1, 0.6), (0.2, 0.5), (-0.1, 0.1)) == "moving step supported"
     assert r(peak, peak, (-0.2, 0.2), (-0.15, 0.15), (-0.1, 0.1)) == "fixed sweet spot fits better"
     assert r(peak, peak, (-0.4, 0.5), (-0.3, 0.4), (-0.1, 0.1)) == "inconclusive on whether it moves"
-    assert r(peak, flat, (np.nan, np.nan), (np.nan, np.nan), (-0.1, 0.1)).startswith("partial")
-    assert r(flat, flat, (np.nan, np.nan), (np.nan, np.nan), (-0.3, -0.1)).startswith("familiar wins")
-    assert r(flat, flat, (np.nan, np.nan), (np.nan, np.nan), (0.1, 0.3)).startswith("novel wins")
-    assert r(flat, flat, (np.nan, np.nan), (np.nan, np.nan), (-0.1, 0.1)) == "no relation"
+    assert r(peak, flat, nan, nan, (-0.1, 0.1)).startswith("partial")
+    assert r(flat, flat, nan, nan, (-0.3, -0.1)).startswith("familiar wins")
+    assert r(flat, flat, nan, nan, (0.1, 0.3)).startswith("novel wins")
+    assert r(flat, flat, nan, nan, (-0.1, 0.1)) == "no relation"
+    # change 7 of the framework: a valley, and thirds that point opposite ways
+    assert r(valley, flat, nan, nan, (-0.3, -0.1)).startswith("valley")
+    assert r(flat, valley, nan, nan, (-0.1, 0.1)).startswith("valley")
+    assert r(peak, valley, nan, nan, (-0.1, 0.1)).startswith("partial")          # the table's order: a peak is read first
+    assert r(up, down, nan, nan, (-0.3, -0.1)).startswith("mixed")
+    assert r(down, down, nan, nan, (-0.3, -0.1)).startswith("familiar wins")
+    assert r(up, dict(down, lin_p=0.2), nan, nan, (0.1, 0.3)).startswith("novel wins")
+
+
+def test_h2_does_not_read_movement_into_a_peak_that_stays_put_when_scores_are_correlated():
+    # The case the break-point comparison got wrong: step and nearby exposure correlated, so the
+    # two thirds hold different steps. Delta now comes from one model on all rows.
+    df = make_table(peak_low=0.0, peak_high=0.0, seed=5, n_viewers=500, corr=0.6)
+    out = analysis.h2(df, n_boot=60, seed=0)
+    assert out["delta_ci95"][0] < 0 < out["delta_ci95"][1] and abs(out["delta"]) < 0.25
+    assert out["reading"] != "moving step supported"
+    assert abs(out["break_gap"]) > 2 * abs(out["delta"])      # the old quantity, kept for the record, is far from zero
+
+
+def test_h2_delta_is_the_movement_between_the_low_and_high_thirds():
+    df = make_table(peak_low=-0.5, peak_high=0.5, seed=1)
+    out = analysis.h2(df, n_boot=40, seed=0)
+    mv = out["move"]
+    assert out["delta"] == pytest.approx(mv["d"] * mv["gap"]) and mv["gap"] > 1.5
+    assert mv["b_low"] > 0 > mv["b_high"] and mv["delta_wald_ci95"][0] < out["delta"] < mv["delta_wald_ci95"][1]
+
+
+def test_h2_reads_a_valley_and_thirds_that_point_opposite_ways():
+    rng = np.random.default_rng(8)
+    df = make_table(seed=8, n_viewers=400, corr=0.0)
+    zs, zf = (df.s - 0.3) / 0.05, (df.f - 0.6) / 0.05
+    eta = 1.2 * np.abs(zs) - 1.0
+    df["y"] = (rng.random(len(df)) < 1 / (1 + np.exp(-eta))).astype(int)
+    assert analysis.h2(df, n_boot=10, seed=0)["reading"].startswith("valley")
+    eta = np.where(zf < 0, -0.6, 0.6) * zs
+    df["y"] = (rng.random(len(df)) < 1 / (1 + np.exp(-eta))).astype(int)
+    out = analysis.h2(df, n_boot=10, seed=0)
+    assert out["reading"].startswith("mixed") and out["low"]["lin_slope"] < 0 < out["high"]["lin_slope"]
 
 
 def test_h5_finds_a_planted_wear_out_effect():

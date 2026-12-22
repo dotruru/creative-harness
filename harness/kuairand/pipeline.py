@@ -24,9 +24,9 @@ from harness import config
 from harness.kuairand import analysis, embed_text, gates, loader, paths, report, scores, stats
 
 CAPTION_MIN_COVERAGE = 0.90      # Gate 0, from the framework
-POWER_SLOPES = (0.05, 0.10, 0.20, 0.50)  # log-odds per SD of step; the development estimate is added to these
+POWER_SLOPES = (0.05, 0.10, 0.20, 0.50)  # log-odds per SD of step; the gate is read at gates.POWER_SLOPE
 CONFIRMATORY_VIEWERS = 27_285 - 1_000
-SHUFFLE_SEED = 20261222
+SHUFFLE_SEED = 20261222             # the first placebo shuffle; shuffle i uses SHUFFLE_SEED + i
 
 
 def _jsonable(o):
@@ -173,7 +173,8 @@ def low_battery(floor: int = 25) -> str | None:
 
 def run(root: Path | None = None, results_dir: Path | None = None, n_jobs: int = 6, n_boot: int = 1000,
         power_sims: int = 100, check_sims: int = 0, seed: int = 0, log=print, stop_after: str | None = None,
-        confirmatory_viewers: int = CONFIRMATORY_VIEWERS, check_boot: int = 100) -> dict:
+        confirmatory_viewers: int = CONFIRMATORY_VIEWERS, check_boot: int = 100,
+        n_shuffles: int = gates.PLACEBO_SHUFFLES) -> dict:
     root = Path(root or paths.ROOT)
     results_dir = Path(results_dir or paths.RESULTS)
     data_dir = root / "raw" / "KuaiRand-1K"
@@ -198,24 +199,29 @@ def run(root: Path | None = None, results_dir: Path | None = None, n_jobs: int =
 
     # ---- embedding model: content-only probe on the kept rows, nothing else
     kept = rows[rows["keep"]]
+    # every cache below belongs to this set of rows; another screen rule gives another set
+    tag = hashlib.sha1(kept.index.to_numpy(np.int64).tobytes()).hexdigest()[:8]
     pool_caps = caps[caps["video_id"].isin(kept["video_id"].unique())]
     pool_E, pool_ok = {}, None
     for key in embed_text.MODELS:
-        st = embed_text.build_store(run_.cache / f"store-pool-{key}", pool_caps, key, log=log)
+        st = embed_text.build_store(run_.cache / f"store-pool-{key}-{tag}", pool_caps, key, log=log)
         r_ = st.rows_for(kept["video_id"].to_numpy())
         pool_ok = r_ >= 0 if pool_ok is None else pool_ok & (r_ >= 0)
         pool_E[key] = (st, r_)
         run_.timings[f"embed_pool_{key}"] = round(st.meta["embed_seconds"], 1)
     y_kept, u_kept = kept["y"].to_numpy()[pool_ok], kept["user_id"].to_numpy()[pool_ok]
     mats = {k: np.asarray(st.matrix()[r_[pool_ok]], dtype=np.float32) for k, (st, r_) in pool_E.items()}
-    choice = run_.cached("model_choice", lambda: analysis.choose_model(mats, y_kept, u_kept, seed=seed))
+    choice = run_.cached(f"model_choice-{tag}", lambda: analysis.choose_model(mats, y_kept, u_kept, seed=seed))
     author_of = features.drop_duplicates("video_id").set_index("video_id")["author_id"]
     creators = kept["video_id"].map(author_of).fillna(-1).to_numpy()[pool_ok]
-    choice["auc_split_by_creator"] = run_.cached("model_choice_creator", lambda: {
+    choice["auc_split_by_creator"] = run_.cached(f"model_choice_creator-{tag}", lambda: {
         k: stats.auc(y_kept, analysis.probe_cv(E, y_kept, stats.viewer_folds(creators, analysis.N_FOLDS, seed), choice["best_C"][k]))
         for k, E in mats.items()})
     model = choice["chosen"]
-    res["model"] = dict(choice, rows=int(pool_ok.sum()), repo=embed_text.MODELS[model]["repo"])
+    res["model"] = dict(choice, rows=int(pool_ok.sum()), repo=embed_text.MODELS[model]["repo"],
+                        weights=None if config.FAKE else embed_text.weights_file(model),
+                        other_weight_files=[] if config.FAKE else run_.cached(
+                            f"weights-others-{model}", lambda: embed_text.other_weight_files(model)))
     log(f"Embedding model: {model} (probe AUC {choice['auc']})")
     del mats
 
@@ -230,11 +236,10 @@ def run(root: Path | None = None, results_dir: Path | None = None, n_jobs: int =
     # ---- scores, saved before any outcome is joined
     va = loader.viewer_arrays(lg)
     partner = scores.nearest_depth_partners({u: len(a["first_videos"]) for u, a in va.items()}, seed=seed)
-    sc = {}
-    for name, kw in [("own", {}), ("partner", {"partner": partner}),
-                     ("placebo", {"shuffle_seed": SHUFFLE_SEED}),
-                     ("placebo_partner", {"shuffle_seed": SHUFFLE_SEED, "partner": partner})]:
-        sc[name] = run_.cached(f"scores-{model}-{name}", lambda kw=kw: scores.score_rows(kept, va, store, n_jobs=n_jobs, **kw))
+    def scored_rows(name: str, **kw) -> pd.DataFrame:
+        return run_.cached(f"scores2-{model}-{name}-{tag}", lambda: scores.score_rows(kept, va, store, n_jobs=n_jobs, **kw))
+
+    sc = {"own": scored_rows("own"), "partner": scored_rows("partner", partner=partner)}
     res["score_file_sha256"] = _file_hash(sc["own"])
 
     # ---- join to outcomes
@@ -267,7 +272,7 @@ def run(root: Path | None = None, results_dir: Path | None = None, n_jobs: int =
         test, train = analysis.nested_probe(E, t["y"].to_numpy(), t["fold"].to_numpy(), C)
         return test, train
 
-    probe_test, probe_train = run_.cached(f"probe-{model}", lambda: with_probe(df))
+    probe_test, probe_train = run_.cached(f"probe-{model}-{tag}", lambda: with_probe(df))
     df["probe"] = probe_test
     res["probe_auc_in_table"] = stats.auc(df["y"].to_numpy(), probe_test)
 
@@ -301,26 +306,38 @@ def run(root: Path | None = None, results_dir: Path | None = None, n_jobs: int =
     res["h5"] = run_.timed("h5", lambda: analysis.h5(df, f_col, n_boot=n_boot, seed=seed))
     res["h7"] = run_.timed("h7", lambda: analysis.h7(df, f_col, n_boot=n_boot, seed=seed, probe_train=probe_train))
 
-    # ---- Gate 3: the same rules on scores from shuffled embeddings
-    pl = table(sc["placebo"], sc["placebo_partner"])
-    pl = pl[np.isfinite(pl["s"].to_numpy(float)) & np.isfinite(pl["f"].to_numpy(float))].copy()
-    pl["fold"] = stats.viewer_folds(pl["user_id"].to_numpy(), analysis.N_FOLDS, seed)
-    pl_test, pl_train = run_.cached(f"probe-{model}-placebo", lambda: with_probe(pl, SHUFFLE_SEED))
-    pl["probe"] = pl_test
-    f_pl = "f"
-    if f_col == "f_fallback":
-        pl["f_fallback"], _ = gates.fallback_exposure(pl)
-        f_pl = "f_fallback"
-    res["gate3"] = run_.timed("gate3", lambda: gates.gate3(pl, f_pl, n_boot=n_boot, seed=seed, probe_train=pl_train))
-    res["gate3"]["placebo_rank_correlations"] = {
-        f"{c}_{k}": float(pl[[c, k]].corr("spearman").iloc[0, 1]) for c in ("s", "f") for k in ("log_depth", "viewer_rate", "y")}
+    # ---- Gate 3: the same rules on scores from embeddings shuffled across videos, n_shuffles times
+    def one_shuffle(i: int) -> dict:
+        sseed = SHUFFLE_SEED + i
+        pl = table(scored_rows(f"placebo{sseed}", shuffle_seed=sseed),
+                   scored_rows(f"placebo{sseed}_partner", shuffle_seed=sseed, partner=partner))
+        pl = pl[np.isfinite(pl["s"].to_numpy(float)) & np.isfinite(pl["f"].to_numpy(float))].copy()
+        pl["fold"] = stats.viewer_folds(pl["user_id"].to_numpy(), analysis.N_FOLDS, seed)
+        pl_test, pl_train = run_.cached(f"probe-{model}-placebo{sseed}-{tag}", lambda: with_probe(pl, sseed))
+        pl["probe"] = pl_test
+        f_pl = "f"
+        if f_col == "f_fallback":
+            pl["f_fallback"], _ = gates.fallback_exposure(pl)
+            f_pl = "f_fallback"
+        out = run_.cached(f"placebo-readings-{model}-{sseed}-{tag}-b{n_boot}-s{seed}",
+                          lambda: gates.placebo_readings(pl, f_pl, n_boot=n_boot, seed=seed, probe_train=pl_train))
+        out = dict(out, shuffle_seed=sseed, rank_correlations={
+            f"{c}_{k}": float(pl[[c, k]].corr("spearman").iloc[0, 1]) for c in ("s", "f") for k in ("log_depth", "viewer_rate", "y")})
+        log(f"placebo shuffle {i + 1} of {n_shuffles}: H2 {out['h2_reading']}; H1 {out['h1_supported']}, "
+            f"H5 {out['h5_supported']}, H7 {out['h7_supported']}")
+        return out
 
-    # ---- Gate 4: power at the confirmatory size, and the false-alarm rate
+    t0 = time.time()
+    res["gate3"] = gates.gate3([one_shuffle(i) for i in range(n_shuffles)])
+    res["gate3"]["placebo_rank_correlations"] = res["gate3"]["shuffles"][0]["rank_correlations"] if n_shuffles else {}
+    res["gate3"]["wall_seconds_this_call"] = round(time.time() - t0, 1)
+
+    # ---- Gate 4: power at the confirmatory size, and the false-alarm rate, at the framework's slope
     if g1["h2_testable"]:
         dev_slope = float(np.mean([abs(res["h2"][t][b]) for t in ("low", "high") for b in ("b_low", "b_high")]))
-        slopes = sorted(set(POWER_SLOPES) | {round(dev_slope, 4)})
+        slopes = sorted(set(POWER_SLOPES) | {gates.POWER_SLOPE})
         g4 = run_.timed("gate4", lambda: gates.gate4(df, f_col, slopes, confirmatory_viewers, n_sims=power_sims,
-                                                     seed=seed, n_jobs=n_jobs, verdict_slope=round(dev_slope, 4)))
+                                                     seed=seed, n_jobs=n_jobs, verdict_slope=gates.POWER_SLOPE))
         g4["dev_slope"] = dev_slope
         if check_sims:
             g4["bootstrap_check"] = run_.timed("gate4_check", lambda: gates.gate4_check(
@@ -341,8 +358,8 @@ def run(root: Path | None = None, results_dir: Path | None = None, n_jobs: int =
     snap = hub / ("models--" + embed_text.MODELS[model]["repo"].replace("/", "--")) / "snapshots"
     if snap.exists():
         res["model_snapshots"] = {d.name: sorted(f.name for f in d.iterdir()) for d in snap.iterdir() if d.is_dir()}
-    res["scoring"] = {"rows": int(len(kept)), "seconds_per_pass": run_.timings.get(f"scores-{model}-own"),
-                      "n_jobs": n_jobs}
+    res["scoring"] = {"rows": int(len(kept)), "seconds_per_pass": run_.timings.get(f"scores2-{model}-own-{tag}"),
+                      "n_jobs": n_jobs, "row_set": tag}
     (run_.cache / "results.json").write_text(json.dumps(_jsonable(res), indent=1))
     results_dir.mkdir(parents=True, exist_ok=True)
     out = results_dir / "kuairand-dev.md"
