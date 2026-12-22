@@ -78,6 +78,46 @@ def novelty(x: np.ndarray, N: np.ndarray) -> float:
     return float(1.0 - _unit(x) @ _unit(m))
 
 
+def prefix_scores(X: np.ndarray, H: np.ndarray, n_before: np.ndarray, k: int = config.K,
+                  exclude: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """novelty(X[i], H[:n_before[i]]) and familiarity(X[i], H[:n_before[i]], k) for every row of
+    X, computed together. H is one viewer's history, oldest first, so each item is scored
+    against a prefix of it. `exclude[i]` is the index of one history item to leave out for item
+    i (-1 or beyond the prefix: none).
+
+    The same two formulas as `novelty` and `familiarity`, arranged so the history is normalised
+    once and compared with all items in one product: the cosine to the centroid of unit rows is
+    the sum of the cosines divided by the length of their summed vector. Results agree with the
+    one-item functions to rounding (tests/test_taste.py).
+    """
+    U = _unit_rows(H) if len(H) else np.zeros((0, np.atleast_2d(X).shape[1]))
+    Xu = _unit_rows(X)
+    n_before = np.asarray(n_before, dtype=np.int64)
+    m = len(Xu)
+    ex = np.full(m, -1, dtype=np.int64) if exclude is None else np.asarray(exclude, dtype=np.int64)
+    sims = U @ Xu.T                                        # history x items
+    nov, fam = np.ones(m), np.zeros(m)
+    total, done = np.zeros(U.shape[1]), 0
+    for i in np.argsort(n_before, kind="stable"):
+        n = int(n_before[i])
+        if n > done:
+            total = total + U[done:n].sum(axis=0)
+            done = n
+        col, centre = sims[:n, i], total
+        if 0 <= ex[i] < n:
+            col = np.delete(col, ex[i])
+            centre = total - U[ex[i]]
+        if len(col) == 0:
+            continue                                       # empty history: novelty 1, familiarity 0
+        kk = max(1, min(k, len(col)))
+        fam[i] = float(np.mean(np.partition(col, len(col) - kk)[len(col) - kk:]))
+        # the centroid is centre / len(col); its length decides, as in novelty()
+        length = float(np.linalg.norm(centre))
+        if length / len(col) > _EPS:
+            nov[i] = float(1.0 - col.sum() / length)
+    return nov, fam
+
+
 def returning(x: np.ndarray, F: np.ndarray, N: np.ndarray, k: int = config.K) -> float:
     """topk similarity to the formative set minus topk similarity to the now set.
 

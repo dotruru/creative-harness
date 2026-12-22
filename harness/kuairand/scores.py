@@ -39,49 +39,56 @@ def _matrix(store_path: str):
 
 
 def score_viewer(task: dict) -> np.ndarray:
-    """One viewer's rows -> array of OUT_COLS. `task` holds plain arrays (see `_tasks`)."""
+    """One viewer's rows -> array of OUT_COLS. `task` holds plain arrays (see `_tasks`).
+
+    Step and nearby exposure come from `taste.prefix_scores`, which gives the same values as
+    `taste.novelty` and `taste.familiarity` on each row's history and normalises the viewer's
+    history once instead of once per row."""
     E = _matrix(task["store"])
     hist = task["hist_rows"]                      # embedding row per history video, -1 without text
     ok = hist >= 0
     emb_before = np.concatenate([[0], np.cumsum(ok)])   # embedded history videos among the first j
     H_all = np.asarray(E[hist[ok]], dtype=np.float32) if ok.any() else np.zeros((0, E.shape[1]), np.float32)
     hist_video_emb = task["hist_videos"][ok]
+    where = {int(v): j for j, v in enumerate(hist_video_emb)} if task["exclude_video"] is not None else None
     expo = task.get("expo_rows")
-    out = np.full((len(task["x_rows"]), len(OUT_COLS)), np.nan)
+    n_rows = len(task["x_rows"])
+    out = np.full((n_rows, len(OUT_COLS)), np.nan)
+    n_hist = emb_before[task["n_before"]].astype(np.int64)
+    exclude = np.full(n_rows, -1, dtype=np.int64)
+    if where is not None:                         # partner history: the row's own video is left out
+        pos = np.array([where.get(int(v), -1) for v in task["exclude_video"]], dtype=np.int64)
+        exclude = np.where((pos >= 0) & (pos < n_hist), pos, -1)
+    n_emb = n_hist - (exclude >= 0)
+    out[:, OUT_COLS.index("has_text")] = (task["x_rows"] >= 0).astype(float)
+    out[:, OUT_COLS.index("n_emb")] = n_emb
+    scorable = (task["x_rows"] >= 0) & (n_emb >= task["min_history"]) & (n_emb > 0)
+    if scorable.any():
+        X = np.asarray(E[task["x_rows"][scorable]], dtype=float)
+        out[scorable, 0], out[scorable, 1] = taste.prefix_scores(X, H_all, n_hist[scorable], exclude=exclude[scorable])
+    if expo is None:
+        return out
     for i, x_row in enumerate(task["x_rows"]):
-        n_hist = int(emb_before[task["n_before"][i]])
-        out[i, OUT_COLS.index("has_text")] = float(x_row >= 0)
-        H = H_all[:n_hist]
-        if task["exclude_video"] is not None:     # partner history: the row's own video is left out
-            keep = hist_video_emb[:n_hist] != task["exclude_video"][i]
-            H = H[keep]
-        out[i, OUT_COLS.index("n_emb")] = len(H)
-        n_session = 0
-        S = R = None
-        if expo is not None:
-            lo, start = int(task["lo"][i]), int(task["session_start"][i])
-            sess = expo[start:lo]
-            sess = sess[sess >= 0]
-            n_session = len(sess)
-            S = sess[-config.RECENT_K:]
-            before = expo[max(0, lo - 4 * RECENT_HISTORY):lo]
-            before = before[before >= 0]
-            if len(before) < RECENT_HISTORY and lo > 4 * RECENT_HISTORY:
-                before = expo[:lo][expo[:lo] >= 0]
-            R = before[-RECENT_HISTORY:]
-            out[i, OUT_COLS.index("n_session")] = n_session
-        if x_row < 0 or len(H) < task["min_history"] or len(H) == 0:
+        lo, start = int(task["lo"][i]), int(task["session_start"][i])
+        sess = expo[start:lo]
+        sess = sess[sess >= 0]
+        n_session = len(sess)
+        S = sess[-config.RECENT_K:]
+        before = expo[max(0, lo - 4 * RECENT_HISTORY):lo]
+        before = before[before >= 0]
+        if len(before) < RECENT_HISTORY and lo > 4 * RECENT_HISTORY:
+            before = expo[:lo][expo[:lo] >= 0]
+        R = before[-RECENT_HISTORY:]
+        out[i, OUT_COLS.index("n_session")] = n_session
+        if not scorable[i]:
             continue
         x = np.asarray(E[x_row], dtype=float)
-        out[i, 0] = taste.novelty(x, H)
-        out[i, 1] = taste.familiarity(x, H)
-        if expo is not None:
-            S_vec = np.asarray(E[S], dtype=float) if n_session else np.zeros((0, E.shape[1]))
-            out[i, 2] = taste.recent_similarity(x, S_vec)
-            out[i, 3] = taste.recent_similarity(x, S_vec, k=1)
-            if len(R):
-                sims = taste.cosine_to_each(x, np.asarray(E[R], dtype=float))
-                out[i, len(OUT_COLS) - RECENT_HISTORY:len(OUT_COLS) - RECENT_HISTORY + len(sims)] = sims
+        S_vec = np.asarray(E[S], dtype=float) if n_session else np.zeros((0, E.shape[1]))
+        out[i, 2] = taste.recent_similarity(x, S_vec)
+        out[i, 3] = taste.recent_similarity(x, S_vec, k=1)
+        if len(R):
+            sims = taste.cosine_to_each(x, np.asarray(E[R], dtype=float))
+            out[i, len(OUT_COLS) - RECENT_HISTORY:len(OUT_COLS) - RECENT_HISTORY + len(sims)] = sims
     return out
 
 

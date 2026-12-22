@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from harness import taste
 from harness.taste import familiarity, novelty, returning, score_candidate
 
 
@@ -98,3 +99,33 @@ def test_share_within_skips_missing_values():
     from harness.taste import share_within
     assert share_within(np.array([0.95, 0.2, np.nan, np.nan]), 0.9) == pytest.approx(0.5)
     assert np.isnan(share_within(np.array([np.nan, np.nan]), 0.9))
+
+
+def test_prefix_scores_equal_novelty_and_familiarity_on_each_prefix():
+    rng = np.random.default_rng(0)
+    H = rng.standard_normal((60, 16))
+    H[7] = 0.0                                             # a zero vector in the history
+    X = rng.standard_normal((9, 16))
+    X[8] = 0.0                                             # and a zero item
+    n_before = np.array([60, 0, 1, 3, 30, 59, 8, 30, 20])
+    s, f = taste.prefix_scores(X, H, n_before)
+    for i, n in enumerate(n_before):
+        assert s[i] == pytest.approx(taste.novelty(X[i], H[:n]), abs=1e-12)
+        assert f[i] == pytest.approx(taste.familiarity(X[i], H[:n]), abs=1e-12)
+    f2 = taste.prefix_scores(X, H, n_before, k=2)[1]
+    assert f2[4] == pytest.approx(taste.familiarity(X[4], H[:30], k=2), abs=1e-12)
+
+
+def test_prefix_scores_can_leave_one_history_item_out_per_row():
+    rng = np.random.default_rng(1)
+    H = rng.standard_normal((40, 12))
+    X = rng.standard_normal((5, 12))
+    n_before = np.array([40, 25, 25, 10, 1])
+    exclude = np.array([3, 30, 24, -1, 0])                 # 30 lies beyond the prefix of 25: nothing to leave out
+    s, f = taste.prefix_scores(X, H, n_before, exclude=exclude)
+    for i, (n, ex) in enumerate(zip(n_before, exclude)):
+        keep = np.ones(n, bool)
+        if 0 <= ex < n:
+            keep[ex] = False
+        assert s[i] == pytest.approx(taste.novelty(X[i], H[:n][keep]), abs=1e-12)
+        assert f[i] == pytest.approx(taste.familiarity(X[i], H[:n][keep]), abs=1e-12)
