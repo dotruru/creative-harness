@@ -1,6 +1,8 @@
 # The moving step: framework and tests
 
-22 December 2026. This page states the hypothesis, defines every quantity in it, and says what result would count against each claim. Nothing here has been tested yet, and no test code exists yet.
+22 December 2026. This page states the hypothesis, defines every quantity in it, and says what result would count against each claim. The development run of the first test is done: [`results/kuairand-dev.md`](results/kuairand-dev.md). The confirmatory run has not started, and no hypothesis has been confirmed or rejected.
+
+**Amended after the development run.** The development run found rules on this page that cannot be carried out as written. The changes are written in place and marked "(change N)". ["Changes after the development run"](#changes-after-the-development-run) lists each one with the rule it replaced and the reason. They are this project's proposals, and the owner approved all 12 on 22 December 2026.
 
 The evidence for and against is in [`evidence.md`](evidence.md). That page also says, for each paper, whether the full text or only the abstract was read.
 
@@ -40,13 +42,13 @@ A viewer `v` is shown a video `x` at time `t`.
 
 | Name | Symbol | Definition | In code |
 | --- | --- | --- | --- |
-| History | `H` | The videos `v` was shown before `t` | Not built |
-| Embedding | `e(x)` | A unit vector for `x` from one frozen model | `harness/embed.py` (images only) |
+| History | `H` | The videos `v` was shown before `t` | `harness/kuairand/loader.py` |
+| Embedding | `e(x)` | A unit vector for `x` from one frozen model | `harness/embed.py` (images), `harness/kuairand/embed_text.py` (captions) |
 | Step | `s` | 1 − cosine between `e(x)` and the mean embedding of `H` | `taste.novelty(x, H)` |
 | Nearby exposure | `f` | Mean cosine of `x` to its 5 nearest videos in `H` | `taste.familiarity(x, H)` |
-| Depth | `n` | The number of videos in `H` | Not built |
-| Recent similarity | `r` | Mean cosine of `x` to the last 5 videos `v` saw in the same session | Not built |
-| Stay | `y` | 1 if `v` watched `x` for at least 3 seconds, else 0 | Not built |
+| Depth | `n` | The number of videos in `H` | `harness/kuairand/loader.py` |
+| Recent similarity | `r` | Mean cosine of `x` to the 5 most recent videos with an earlier request time in the same session (change 2) | `taste.recent_similarity(x, S)` |
+| Stay | `y` | 1 if `v` watched `x` for at least 3 seconds, else 0 | `harness/kuairand/loader.py` |
 
 Notes on these choices:
 
@@ -54,6 +56,7 @@ Notes on these choices:
 - **`k` = 5, the last 5 videos and the 3-second threshold are this project's choices.** The 3 seconds matches `stay3` in the human study. None of the three comes from a paper.
 - **Step and nearby exposure are close relatives.** Both measure how dense the history is around the video. They come apart only when a history has several clusters: a video can be far from the centre and still sit inside one cluster. Li & Tuzhilin make the same point about centroid-only scores. If the two are too correlated in the data, part 3 cannot be tested with them (see Gate 1).
 - **The embedding is a weak stand-in for what a person finds typical.** Centroid cosine tracked human typicality ratings at ρ = 0.015 to 0.146 for standard vision models and 0.265 for CLIP image embeddings ([Vemuri et al. 2024](https://arxiv.org/abs/2405.16128), preprint). No study compares embedding distance with human familiarity ratings for video.
+- **On long histories, step is close to a property of the video.** On the development viewers 94.2% of the variance of step lay between videos and 3.1% between viewers (nearby exposure: 81.9% and 10.0%). The median history held 7,784 videos, and the centres of histories that long are nearly the same for every viewer. This was measured on the scores alone, with no outcome involved ([Gate 1 in the development report](results/kuairand-dev.md#gate-1-separation)). It limits what H1 and H2 can show with step as defined here. See open decision A.
 
 ## Hypotheses
 
@@ -64,12 +67,12 @@ The numbers H1 to H7 come from the earlier documents in this repo. H1, H5 and H7
 | **H2** (headline) | The best step moves with nearby exposure | Staying peaks at a middle step, and the peak sits at a different step for low and high `f` | No middle peak, or a peak in the same place for low and high `f` |
 | **H1** | Step is relative to the viewer | Scores from the viewer's own history predict staying better than scores from another viewer's history | No difference between own and other history |
 | **H5** | Repeats wear out | Higher recent similarity `r` lowers staying, with `s` and `f` held fixed | A zero or positive effect of `r` |
-| **H7** | The scores add something | Adding `s`, `f` and `r` improves held-out prediction over the baseline in "Baselines" | The gain's interval includes zero |
+| **H7** | The scores add something | Adding `s`, `f` and `r` improves held-out prediction over the baseline in "Baselines" | The gain's interval includes zero or lies below it |
 | H4 | Returning novelty | Parked. See "Parked" | — |
 
 ## The first test: KuaiRand random rows
 
-**Why this dataset.** [KuaiRand](https://kuairand.com/) is the only public short-video log found with randomised exposure. From 22 April to 8 May 2022, Kuaishou replaced about 0.37% of recommended videos with a uniform draw from a pool of 7,583 videos. That gives 1,186,059 random exposures across 27,285 users (CC BY-SA 4.0). The counts and sizes in this section were read from the dataset's own page on 22 December 2026. The dates and the licence are as recorded in [`evidence-notes/datasets_and_baselines.md`](evidence-notes/datasets_and_baselines.md).
+**Why this dataset.** [KuaiRand](https://kuairand.com/) is the only public short-video log found with randomised exposure. From 22 April to 8 May 2022, Kuaishou replaced about 0.37% of recommended videos with a uniform draw from a pool of 7,583 videos. That gives 1,186,059 random exposures across 27,285 users. The licence is CC BY-SA 4.0 on the dataset's GitHub repository and CC BY 4.0 on its Zenodo records (change 9). The counts and sizes in this section were read from the dataset's own page on 22 December 2026. The dates and the licence are as recorded in [`evidence-notes/datasets_and_baselines.md`](evidence-notes/datasets_and_baselines.md).
 
 **Why random rows matter.** For the same users and videos, the mean watch ratio (time watched divided by video length) is 0.336 when the recommender chose the video and 0.133 when it was random ([audit preprint](https://arxiv.org/abs/2611.05006)). A test on recommender-chosen rows would mostly measure the recommender.
 
@@ -79,21 +82,24 @@ The numbers H1 to H7 come from the earlier documents in this repo. H1, H5 and H7
 
 | Version | Viewers | Random rows | Full history? | Size | Role |
 | --- | --- | --- | --- | --- | --- |
-| KuaiRand-1K | 1,000, sampled from 27K | 43,028 | Yes | 4.3 GB | Development |
+| KuaiRand-1K | 1,000, sampled from 27K | 43,028 on the dataset's page; 43,027 in the files as read | Yes | 4.3 GB | Development |
 | KuaiRand-27K | 27,285 | 1,186,059 | Yes | 46 GB | Confirmatory |
 | KuaiRand-Pure | 27,285 | 1,186,059 | No. Logs for the 7,583 pool videos only | 194 MB | Not used. A viewer's history cannot be built from it |
 
-The development run fits on a laptop. The confirmatory run does not: it needs about 50 GB of disk and caption embeddings for up to 32 million videos. Its real cost is measured on the development run.
+The development run fits on a laptop: it took 6.1 hours, 4.7 of them embedding 3.4 million captions. The confirmatory run does not. Estimated from the development run, it needs about 98 GB of disk, about 30 hours of embedding on the same laptop for about 21.7 million more distinct captions, and a loader that reads viewer by viewer, which is not built ([cost section of the report](results/kuairand-dev.md#what-the-27k-run-would-cost)).
 
 ### Setup
 
 - **History.** For each random row, `H` is every video the viewer was shown before it, from 8 April, when the logs start.
-- **Rows dropped.** A random row is dropped if the viewer had already been shown that video, or if `H` holds fewer than 30 videos. Both counts are reported.
-- **Embedding.** KuaiRand has captions and cover text, and no video frames. The test embeds caption plus cover text with one multilingual sentence model. Two candidates, BGE-M3 and multilingual-E5-large, are compared on the development viewers. The one whose content-only probe (see "Baselines") has the higher held-out AUC is kept. That choice never looks at `s`, `f` or `r`.
+- **History includes covers that never played** (change 3). A video counts as shown whether or not it played. 20.0% of history exposures on the development viewers have zero play time, mostly covers in the grid. This is what the development run did. Whether such a cover belongs in history is open decision D.
+- **Rows dropped.** A random row is dropped if the viewer had already been shown that video, or if `H` holds fewer than 30 videos. Both counts are reported. A row is also dropped if its own video has no caption and no cover text, or if fewer than 30 of its history videos have text, because it cannot be scored (change 10). Those counts are reported too. On the development viewers the four counts were 29, 9, 358 and 0.
+- **Videos without text.** A history video with no caption and no cover text is left out of `H` when scores are computed. It still counts towards depth `n` (change 10).
+- **Embedding.** KuaiRand has captions and cover text, and no video frames. The test embeds caption plus cover text with one multilingual sentence model. Two candidates, BGE-M3 and multilingual-E5-large, are compared on the development viewers. The one whose content-only probe (see "Baselines") has the higher held-out AUC is kept. That choice never looks at `s`, `f` or `r`. On the development viewers BGE-M3 was kept: AUC 0.5608 against 0.5589. The order is the other way round when the probe is split by creator, so the choice is close to a coin toss.
 - **Outcome.** `y` = 1 if `play_time_ms` ≥ 3,000. Secondary: the rank of the watch ratio among videos of similar length, because raw watch ratio depends on length.
 - **Controls in every model.** The viewer's stay rate on their other random rows, the video's stay rate among other viewers' random rows, log video length and log depth `n`.
 - **Sessions.** The log fields listed on the dataset's page include no session id. A session ends at a gap of 30 minutes or more.
-- **Screen.** Kuaishou has a full-screen feed and a two-column grid, where a video plays only after a tap. Staying 3 seconds means different things on the two. The `tab` field marks the screen. Whether it separates them cleanly is checked at Gate 0, and the test uses full-screen rows only if it does.
+- **Screen.** Kuaishou has a full-screen feed and a two-column grid, where a video plays only after a tap. Staying 3 seconds means different things on the two. The `tab` field marks the screen. Whether it separates them cleanly is checked at Gate 0, and the test uses full-screen rows only if it does. A tab is full-screen when at least 90% of its untapped rows (`is_click` = 0) show play time, and a grid when at most 5% do (change 3).
+- **Recent similarity.** `time_ms` is the time of a request, and a request returns a batch of videos (median 6). The order inside a batch is not recorded. So `r` uses only videos with an earlier request time in the same session, and a video never counts videos of its own batch. A row that opens a session has no `r` and is left out of the H5 and H7 models (change 2).
 - **Uncertainty.** 1,000 bootstrap resamples of viewers. Tests are two-sided at α = 0.05.
 
 ### Decision rules
@@ -101,8 +107,10 @@ The development run fits on a laptop. The confirmatory run does not: it needs ab
 **H2.**
 
 1. Split confirmatory rows into thirds of `f`. The cut points are global, not per viewer.
-2. In the low third and in the high third, run the two-lines test ([Simonsohn, read from his blog post](https://datacolada.org/62)): a logistic regression of `y` on step with a break at `c`, plus the controls. A middle peak means a positive slope below `c` and a negative slope above it, each significant, with `c` inside the middle 80% of the step range. A squared term is not used, because it can call a curve an inverted U when it only flattens.
-3. Compare the two break points. Δ = `c` in the high third minus `c` in the low third, in standard deviations of step.
+2. In the low third and in the high third, run the two-lines test ([Simonsohn, read from his blog post](https://datacolada.org/62)): a logistic regression of `y` on step with a break at `c`, plus the controls. A middle peak means a positive slope below `c` and a negative slope above it, each significant, with `c` inside the middle 80% of the step range. A squared term is not used, because it can call a curve an inverted U when it only flattens. This test decides only whether a peak exists. Its break is placed to give the weaker line more rows, and it is not an estimate of where the peak is ([Simonsohn 2018](https://journals.sagepub.com/doi/full/10.1177/2515245918805755), excerpts read).
+3. Estimate the movement in one model on all confirmatory rows (change 1; not yet built). The model is a logistic regression of `y` on two lines in step whose break is `c0 + d × f`, plus `f` and the controls. `f` is in standard deviations, so `d` is how far the best step moves for each SD of nearby exposure. Δ = `d` × (mean `f` of the high third − mean `f` of the low third), in standard deviations of step, so Δ still compares the low and high thirds. Its intervals come from the bootstrap over viewers.
+
+Step 3 replaces the comparison of the two thirds' break points only if it passes Gate 4. If it does not pass, the movement part of H2 is reported as not testable with these scores. Whether a peak exists is still reported, and H1, H5 and H7 go ahead.
 
 | Result | Reading |
 | --- | --- |
@@ -113,30 +121,52 @@ The development run fits on a laptop. The confirmatory run does not: it needs ab
 | Staying only falls as the step grows | Familiar wins. There is no best step |
 | Staying only rises as the step grows | Novel wins. There is no best step |
 | No relation | These scores do not carry the signal, at least in caption embeddings |
+| A valley in either third: a negative slope below `c` and a positive slope above it, each significant (change 7) | Valley. Counts against a best step |
+| No peak or valley, and a straight line in step fitted in each third has a significant slope in both, with opposite signs (change 7) | Mixed. Reported as such, and counted as support for neither claim |
+
+When neither third has a peak or a valley, "only falls", "only rises" and "no relation" are read from the slope of step in one model on all rows with the controls: a 95% interval below zero, above zero, or including zero. The slope with `f` also in the model is reported beside it (change 7).
 
 **H1.** Score every row a second time against the history of another viewer: the one nearest in depth `n`, never the same viewer, drawn with a fixed seed. Fit both versions with 5 folds split by viewer. H1 is supported if the 95% interval for the difference in held-out log-loss excludes zero in favour of own history.
 
-**H5.** Add `r` to the H2 model. H5 is supported if its coefficient is negative and the 95% interval excludes zero. The same model is also run with similarity to the previous video alone, which is the version the human study registers.
+**H5.** Add `r` to the H2 model. H5 is supported if its coefficient is negative and the 95% interval excludes zero. The version with similarity to the previous video alone, which the human study registers, is not run on this dataset: the previous video cannot be identified (change 2).
 
-**H7.** Add `s`, `f` and `r` to the baseline. H7 is supported if the 95% interval for the gain in held-out log-loss excludes zero. The gain in AUC is reported beside it.
+**H7.** Add `s`, `f` and `r` to the baseline. H7 is supported if the 95% interval for the gain in held-out log-loss lies above zero (change 5). The gain in AUC is reported beside it.
 
 The ±0.25 SD margin, the 30-video minimum and the 30-minute gap are this project's choices. They can be changed on the development viewers and not after the freeze.
 
+### Choices fixed on the development run
+
+The rules above left these open. The development run made each choice below, and the confirmatory run uses the same ones (change 11).
+
+- **History.** Distinct videos with an earlier request time, with the standard and random logs merged.
+- **Text.** Caption, then cover text, cut at 128 tokens (1.19% of a sample was cut). Half precision.
+- **Significance of a two-lines slope.** A two-sided p below 0.05 with errors clustered by viewer. Δ, H1, H5 and H7 use percentile intervals from the bootstrap over viewers.
+- **Two-lines details.** The smoother is a natural cubic spline with 5 knots. "The middle 80% of the step range" is the 10th to 90th percentile of step over all analysed rows.
+- **H1 partner.** The other viewer nearest in total distinct videos shown, with ties broken by the seed. The partner's history is cut at the same moment and never includes the row's own video. Both models are the controls plus `s` and `f`.
+- **H7 model.** `s`, `f` and `r` enter as plain terms. The probe score is built so that no model sees its own viewers. The probe's strength C comes from the grid 0.1, 1, 10 by held-out AUC.
+- **Controls.** Stay rates leave the row itself out. A viewer or video with no other random row takes the overall rate.
+- **Similar length.** For the secondary outcome, videos of similar length are those in the same tenth of duration.
+
 ### Gates before the confirmatory run
 
-All are checked on the development viewers only.
+All are checked on the development viewers only. Each gate says what a failure leads to (change 8).
 
-0. **Data.** At least 90% of history videos have a caption. The `tab` field separates the full-screen feed from the grid. The 1,000 development viewers can be identified in 27K, so they can be left out of the confirmatory run. If they cannot, they stay in and that is reported as a limit.
-1. **Separation.** The rank correlation between `s` and `f` must be 0.8 or lower in absolute value. If it is higher, `f` is replaced once by the share of the 10 most recent history videos that lie within a fixed distance of `x`, which is the version Li & Tuzhilin ran in production. If that also fails, H2 is reported as not testable with these scores, and H1, H5 and H7 go ahead.
-2. **Coverage.** Each third of `f` must hold rows across the middle 80% of the step range.
-3. **Placebo.** With embeddings shuffled across videos, the 95% interval of every effect must include zero.
-4. **Power.** Plant a shift of 0.5 SD in simulated outcomes built from the development rows, and count how often the H2 rule finds it at the confirmatory sample size. If that is under 80%, the confirmatory run is labelled underpowered before it starts.
+0. **Data.**
+   - *Captions.* At least 90% of history videos have a caption or cover text. If fewer do, the share is reported as a limit, and videos without text are left out of histories as described under "Setup" (change 10). On the development viewers the share was 85.8%, so this limit applies. Filling the gap from another field is open decision B.
+   - *Screen.* The `tab` field separates the full-screen feed from the grid, by the rule under "Setup". The split is clean if at most 5% of random rows sit in tabs that fit neither screen. If it is not clean, the test uses the random rows of every tab and reports that as a limit (change 3).
+   - *Viewer ids.* The 1,000 development viewers can be identified in 27K, so they can be left out of the confirmatory run. The dataset's own figure says the versions share user ids. That is checked on the user-features file when 27K is first opened, before any log is read (change 12). If they cannot be identified, they stay in and that is reported as a limit.
+1. **Separation.** The rank correlation between `s` and `f` must be 0.8 or lower in absolute value. If it is higher, `f` is replaced once by the share of the 10 most recent history videos that lie within a fixed distance of `x`, which is the version Li & Tuzhilin ran in production. The fixed distance is the cosine that 75% of all pairs of a row and one of its 10 recent videos fall below, set from the embeddings alone (change 4). If that also fails, H2 is reported as not testable with these scores, and H1, H5 and H7 go ahead.
+2. **Coverage.** Each third of `f` must hold rows across the middle 80% of the step range: with that range cut into 8 equal bins, every bin of every third holds at least 50 rows (change 6). The stretch of step that the low and high thirds share between their own 10th and 90th percentiles is reported beside it. If the gate fails, H2 is reported as not testable with these scores, and H1, H5 and H7 go ahead.
+3. **Placebo.** The embeddings are shuffled across videos 20 times with fixed seeds, and each rule is run on each shuffle. The gate is judged on the readings, not on single coefficients (change 5). It passes if each of these happens in at most 3 of the 20 shuffles: an H2 reading other than "no relation", H1 supported, H5 supported, H7 supported. A rule that is wrong 5% of the time by chance exceeds 3 of 20 in 1.6% of gates. If the gate fails, the confirmatory run does not start until the cause is found on the development viewers and the gate passes.
+4. **Power.** Simulated outcomes are built from the development rows with a peak in step whose slopes are 0.10 log-odds per SD on each side (change 6). At a stay rate of 36% that is about 2.3 percentage points per SD. The peak is planted three ways: 0.5 SD lower for high `f` than for low, 0.5 SD higher, and in the same place. The H2 rule is run on each at the confirmatory sample size.
+   - If the rule finds the planted shift, with the right sign, in under 80% of samples in either direction, the confirmatory run is labelled underpowered before it starts.
+   - If the rule reads movement in more than 10% of the samples with no shift, it is not used, and the movement part of H2 is reported as not testable with these scores.
 
 ### Rules for the run
 
 1. **Split by viewer.** The 1,000 viewers in KuaiRand-1K are the development set. Every choice is made there. The other viewers in 27K are used once.
 2. **The same 7,583 videos are on both sides.** The result therefore speaks to new viewers of these videos, not to new videos. As a check, the pool is split in half by hashing the video id, and the H2 reading is reported for each half.
-3. **Freeze before joining.** The code commit, the model checkpoint, the history rule and the score file are fixed, and the score file's hash is posted, before any score is joined to `play_time_ms` for the confirmatory viewers.
+3. **Freeze before joining.** The code commit, the model checkpoint (its revision and the SHA-256 of the weight file that is loaded; change 12), the history rule and the score file are fixed, and the score file's hash is posted, before any score is joined to `play_time_ms` for the confirmatory viewers.
 4. **Report it either way.** The H2 table is the full list of readings. A null result gets the same write-up as a positive one.
 
 ### Baselines
@@ -155,6 +185,35 @@ The probe matters most. If the scores add nothing over a probe on the same embed
 - **Looks and sound.** Captions are not pictures. A result on caption embeddings is a result about topic and wording.
 - **Position.** KuaiRand does not release where in the list the random video sat.
 - **One platform, 17 days, 2022.**
+
+### Changes after the development run
+
+**Approved by the owner on 22 December 2026.** Every change below is this project's proposal. Each was written after the development run, on the 1,000 development viewers only. No confirmatory row has been read. The numbers come from [`results/kuairand-dev.md`](results/kuairand-dev.md), and every effect estimate there is exploratory.
+
+| | Before | Now | Why |
+| --- | --- | --- | --- |
+| 1 | H2 compared the break points of the two-lines test in the low and high thirds | One model on all rows estimates the movement `d`. The two-lines test only decides whether a peak exists. The new rule must pass Gate 4 first | The break follows where the rows are, not where the peak is. With no peak in either third, the breaks still differed by 1.78 SD. In simulation the old rule read movement in 37% of samples with no shift, and found a real shift 100% of the time in one direction and 0% in the other |
+| 2 | `r` used "the last 5 videos". H5 was also run on the previous video alone | `r` uses videos with an earlier request time. The previous-video version is not run here | 96.5% of random rows share their request time with other videos, so the previous video cannot be identified |
+| 3 | The screen check had no stated rule. History did not say whether unplayed covers count | A tab is full-screen when at least 90% of its untapped rows show play time, a grid when at most 5% do. Unplayed covers count as shown | The rule fixed before the data was opened, based on `is_click`, found no full-screen tab. Under the new rule 0.7% of development random rows (303, in tab 11) fit neither screen and are left out |
+| 4 | Gate 1's replacement used "a fixed distance" with no value | The cosine that 75% of row and recent-video pairs fall below | The rule needed a number. Gate 1 passed (−0.720), so the replacement was not used |
+| 5 | Gate 3 needed every interval to include zero, on one shuffle. H7 was supported if its interval excluded zero | Gate 3 is judged on readings across 20 shuffles. H7 needs an interval above zero | 2 of 8 intervals missed zero on the one shuffle, while the readings were null. One was a single two-lines slope, which is not a claim. The other was a loss in H7, which the old wording counted as support. With 8 intervals at least one misses by chance in about 34% of runs |
+| 6 | Gate 2 gave no bin count. Gate 4 gave no slope for the planted peak and no direction | 8 bins of at least 50 rows. A slope of 0.10, both directions at 80%, and at most 10% false alarms | The run had to pick these. The gate was read on the weaker direction |
+| 7 | The H2 table had no reading for a valley, or for thirds that point opposite ways | "Valley" and "Mixed" added. The rule for "only falls" and "only rises" is written down | The run read the pooled slope of step when no third had a peak, and the table did not say so |
+| 8 | Only Gate 1 and Gate 4 said what a failure leads to | Every gate says what a failure leads to | Gates 0, 3 and 4 failed on the development run, and the page did not say what follows |
+| 9 | Licence given as CC BY-SA 4.0 | Both licences named | The Zenodo records say CC BY 4.0 |
+| 10 | Rows and history videos without text were not mentioned | Both are left out of scoring, and the counts are reported. A caption share under 90% is a stated limit | 14.2% of history videos have no caption and no cover text. 358 random rows had no text of their own |
+| 11 | Several details were not specified | "Choices fixed on the development run" lists them | They have to be frozen with the rest |
+| 12 | The freeze named "the model checkpoint". Viewer ids were taken from the dataset's page | The weight file is pinned by hash. Viewer ids are checked on the user-features file of 27K | The local cache held two snapshots of the model with different weight files. Shared user ids were not checked on data |
+
+**Not built or run.** The model in change 1 and the 20 shuffles in change 5 do not exist yet. Change 1 has to pass the Gate 4 simulation in both directions and with no shift before it can become the rule. The 20 shuffles take about 12 hours of scoring on the development laptop, at the measured 18.5 and 16.9 minutes for the two passes of one shuffle.
+
+**Open decisions for the owner.** The approval covers the default named in each. The other option stays open until the freeze.
+
+- **A. Whether to redefine step.** 94.2% of the variance of step lies between videos. A step that varies within a video across viewers would need a different history rule, for example the centre of the most recent videos only. That changes the scores, so it changes every test on this page. Default: step stays as defined, and the limit is stated.
+- **B. The caption gap.** Default: accept 85.8% as a stated limit. The other option is to fill the gap from another field of the dataset, which is a new embedding input and has to be chosen before the freeze.
+- **C. The slope in Gate 4.** 0.10 log-odds per SD is this project's choice of the smallest peak worth finding. On the development rows the mean absolute two-lines slope was 0.088, with no peak.
+- **D. Unplayed covers in history.** Default: they count as shown. The other option is a history of played videos only.
+- **E. The cost of Gate 3.** 20 shuffles is this project's choice. Fewer shuffles cost less and count chance misses less well.
 
 ## Later tests
 
