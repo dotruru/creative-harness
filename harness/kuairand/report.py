@@ -17,7 +17,7 @@ def _n(v, d=3):
         return "yes" if v else "no"
     if isinstance(v, int):
         return f"{v:,}"
-    return f"{v:.{d}f}"
+    return f"{v:,.0f}" if d == 0 else f"{v:.{d}f}"
 
 
 def _pct(v, d=1):
@@ -115,7 +115,8 @@ def render(res: dict) -> str:
                           f"(peak slope {_n(g4['verdict_slope'])} log-odds per SD)", "at least 80% in both directions", g4["pass"]))
         fa = g4["false_alarm"]
         gate_rows.append(("4 Power: false alarms",
-                          (f"up to {_pct(fa['worst'], 0)} of samples read movement when the planted peak stays put" if fa["measurable"]
+                          (f"up to {_pct(fa['worst'], 0)} of samples read movement when the planted peak stays put "
+                           f"(measurable only at slope {', '.join(_n(v) for v in fa['slopes_measured'])})" if fa["measurable"]
                            else "not measurable: with no shift planted, no setting found a peak in both thirds often enough"),
                           "at most 10% (this project's line)", g4["rule_valid"]))
     else:
@@ -129,13 +130,17 @@ def render(res: dict) -> str:
     add(f"- Rows analysed: {_n(c['analysed'])} random exposures from {_n(c['viewers_analysed'])} viewers and "
         f"{_n(c['videos_analysed'])} videos. Stay rate {_pct(c['stay_rate'])}.")
     if h2:
-        add(f"- H2 (exploratory): {h2['reading']}.")
+        add(f"- H2 (exploratory): {h2['reading']}. No middle peak in either third. Pooled slope of step "
+            f"{_n(h2['pooled_slope'])} log-odds per SD" +
+            (f", and {_n(h2['pooled_slope_with_f'])} with nearby exposure in the model." if "pooled_slope_with_f" in h2 else "."))
     else:
         add("- H2: not testable with these scores. Gate 1 failed with nearby exposure and with its one allowed replacement.")
-    add(f"- H1 (exploratory): own history {'beats' if res['h1']['supported'] else 'does not beat'} another viewer's history.")
+    add(f"- H1 (exploratory): own history {'beats' if res['h1']['supported'] else 'does not beat'} another viewer's history "
+        f"(held-out log-loss difference {_n(res['h1']['diff_log_loss'], 5)}, 95% interval {_ci(res['h1']['ci95'], 5)}).")
     add(f"- H5 (exploratory): recent similarity coefficient {_n(res['h5']['coef'])}, "
         f"{'negative with an interval that excludes zero' if res['h5']['supported'] else 'not a supported wear-out effect'}.")
-    add(f"- H7 (exploratory): the scores {'add' if res['h7']['supported'] else 'do not add'} held-out prediction over the baseline.")
+    add(f"- H7 (exploratory): the scores {'add' if res['h7']['supported'] else 'do not add'} held-out prediction over the baseline "
+        f"(log-loss gain {_n(res['h7']['gain_log_loss'], 5)}, AUC gain {_n(res['h7']['gain_auc'], 4)}).")
     add("")
     failed = [name for name, _, _, ok in gate_rows if ok is False]
     if failed:
@@ -419,9 +424,16 @@ def render(res: dict) -> str:
             "have the planted sign.")
         bc = g4.get("bootstrap_check")
         if bc:
-            add(f"- Check of that shortcut with the full rule ({bc['n_sims']} samples per case, {bc['n_boot']} bootstrap resamples each). "
-                "Share read as \"moving step supported\": " +
-                "; ".join(f"slope {_n(c['slope'])}, shift {c['shift']:+.1f}: {_pct(c['moving'], 0)}" for c in bc["cases"]) + ".")
+            add(f"- Check with the full rule, bootstrap included ({bc['n_sims']} samples per case, {bc['n_boot']} resamples each; "
+                "too few samples for a rate, enough to see whether the shortcut is far off):")
+            add("")
+            add("| Peak slope | Planted shift (SD) | Readings |")
+            add("| --- | --- | --- |")
+            for case in bc["cases"]:
+                counts: dict = {}
+                for r in case["readings"]:
+                    counts[r.split(":")[0]] = counts.get(r.split(":")[0], 0) + 1
+                add(f"| {_n(case['slope'])} | {case['shift']:+.1f} | " + ", ".join(f"{v} × {k}" for k, v in counts.items()) + " |")
     else:
         add("Not run: H2 is not testable with these scores, so there is no H2 rule to power.")
     add("")
@@ -435,7 +447,7 @@ def render(res: dict) -> str:
     st = res.get("step_by_third") or {}
     evidence = []
     if h2 and st:
-        evidence.append(f"On the development rows the two breaks differ by {_n(h2['delta'], 2)} SD (95% interval "
+        evidence.append(f"on the development rows the two breaks differ by {_n(h2['delta'], 2)} SD (95% interval "
                         f"{_ci(h2['delta_ci95'], 2)}) while the two thirds' median steps differ by {_n(st.get('median_gap'), 2)} SD"
                         + (", and neither third has a peak" if not (h2["low"]["peak"] or h2["high"]["peak"]) else ""))
     if g4:
@@ -444,9 +456,17 @@ def render(res: dict) -> str:
             evidence.append("in Gate 4, with the peak planted in the same place for both thirds, delta averages " +
                             ", ".join(f"{_n(r['delta_mean'], 2)} SD at slope {_n(r['slope'])}" for r in same) +
                             f" and the rule reads movement in up to {_pct(g4['false_alarm']['worst'], 0)} of samples")
-        pd_ = g4["power_by_direction"]
-        evidence.append(f"a real 0.5 SD shift is found in {_pct(pd_['shrinks'], 0)} of samples in one direction and "
-                        f"{_pct(pd_['grows'], 0)} in the other")
+        found = [r for r in g4["grid"] if r["shift"] < 0 and r["both_peaks"] >= 0.2]
+        if found:
+            evidence.append(f"with a shift of {found[0]['shift']:+.1f} SD planted, delta averages " +
+                            ", ".join(f"{_n(r['delta_mean'], 2)} SD at slope {_n(r['slope'])}" for r in found) +
+                            ", so the break difference overstates the shift")
+        by_slope = {}
+        for r in g4["grid"]:
+            if r["shift"] != 0:
+                by_slope.setdefault(r["slope"], {})["shrinks" if r["shift"] < 0 else "grows"] = r["power"]
+        evidence.append("a real 0.5 SD shift is found in these shares of samples (best step shrinks / grows): " +
+                        ", ".join(f"{_pct(v.get('shrinks'), 0)} / {_pct(v.get('grows'), 0)} at slope {_n(k)}" for k, v in by_slope.items()))
     add(f"1. **H2 compares break points, and break points follow the data, not the peak.** The two-lines break is chosen to "
         f"give the weaker line more rows. Its author writes that it \"conveys no interpretable meaning on its own\" and is not "
         f"the point where the sign switches ([Simonsohn 2018](https://journals.sagepub.com/doi/full/10.1177/2515245918805755), "

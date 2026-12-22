@@ -108,6 +108,16 @@ def _dir_bytes(p: Path) -> int:
     return sum(f.lstat().st_size for f in Path(p).rglob("*") if f.is_file() and not f.is_symlink()) if Path(p).exists() else 0
 
 
+def _snapshot_bytes(repo_dir: Path) -> int:
+    """Size of the files a Hugging Face cache folder's snapshots point at, each counted once.
+    The snapshot entries are links into a blob store that may live outside the folder."""
+    snap = Path(repo_dir) / "snapshots"
+    if not snap.exists():
+        return 0
+    real = {f.resolve() for f in snap.rglob("*") if f.is_file()}
+    return sum(f.stat().st_size for f in real if f.exists())
+
+
 def _between_share(df: pd.DataFrame, col: str, by: str) -> float:
     """Share of a score's variance that lies between groups (videos or viewers)."""
     t = df[[col, by]].dropna()
@@ -325,7 +335,7 @@ def run(root: Path | None = None, results_dir: Path | None = None, n_jobs: int =
     res["wall_seconds_this_call"] = round(time.time() - started, 1)
     hub = Path.home() / ".cache" / "huggingface" / "hub"
     res["disk"] = {"raw_bytes": _dir_bytes(root / "raw"), "cache_bytes": _dir_bytes(run_.cache),
-                   "models_bytes": sum(_dir_bytes(hub / ("models--" + m["repo"].replace("/", "--")))
+                   "models_bytes": sum(_snapshot_bytes(hub / ("models--" + m["repo"].replace("/", "--")))
                                        for m in embed_text.MODELS.values())}
     res["model_snapshots"] = {}
     snap = hub / ("models--" + embed_text.MODELS[model]["repo"].replace("/", "--")) / "snapshots"
