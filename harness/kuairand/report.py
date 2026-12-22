@@ -71,6 +71,11 @@ def _h2_block(h: dict, title: str) -> list[str]:
                 (f"95% interval {_ci(h['delta_ci95'], 2)}; 90% interval {_ci(h['delta_ci90'], 2)} ({_n(h['n_boot'])} resamples of viewers). "
                  if mv.get("bootstrapped") else "No bootstrap was run for it, because no reading depends on it here. ") +
                 f"Interval from the model's own error: {_ci(mv['delta_wald_ci95'], 2)}.",
+                *(["- The 95% interval ends at the limit of the search (`d` between -3 and 3, which is ±"
+                   f"{_n(3 * abs(mv['gap']), 1)} SD here): in at least 2.5% of resamples at each end the break's slope ran to the "
+                   "limit. With no peak in the rows there is nothing to pin the break down, so this interval carries no information."]
+                  if mv.get("bootstrapped") and h["delta_ci95"][0] is not None
+                  and max(abs(h["delta_ci95"][0]), abs(h["delta_ci95"][1])) >= 0.95 * 3 * abs(mv["gap"]) else []),
                 "- The model has " + ("a rising then falling slope, each significant." if mv.get("peak") else
                                       "no rising then falling pair of significant slopes, so its break is not the place of a peak "
                                       "and delta says nothing about a best step here.")]
@@ -101,7 +106,7 @@ def render(res: dict) -> str:
     add("")
     add("The development run of the first test in [`docs/framework.md`](../framework.md), on the 1,000 viewers of "
         "KuaiRand-1K. KuaiRand-27K was not downloaded or read. This file is written by "
-        "`python -m harness.kuairand dev`; do not edit it by hand.")
+        "`python -m harness.kuairand dev` (`report` writes it again from the saved results); do not edit it by hand.")
     add("")
     add("The rules are those of the framework as amended on 22 December 2026 (its changes 1 to 12). The first version of "
         "this report, at commit `f8f4c7a`, ran the rules as first written and is what the amendments answer.")
@@ -143,7 +148,8 @@ def render(res: dict) -> str:
         gate_rows.append(("4 Power", f"a planted 0.5 SD shift is read as movement in {_pct(pd_['shrinks'], 0)} of simulated confirmatory "
                           f"samples when the best step shrinks with nearby exposure and {_pct(pd_['grows'], 0)} when it grows "
                           f"(peak slope {_n(g4['verdict_slope'], 2)} log-odds per SD)", "at least 80% in both directions", g4["pass"],
-                          "the confirmatory run is labelled underpowered before it starts"))
+                          "the confirmatory run is labelled underpowered before it starts, and the movement part of H2 is "
+                          "not testable with these scores"))
         gate_rows.append(("4 Power: false alarms",
                           f"{_pct(fa['rate'], 0)} of samples read movement when the planted peak stays put" +
                           ("" if fa["measurable"] else "; not a measure of the rule, because it found a peak in both thirds too rarely"),
@@ -162,7 +168,9 @@ def render(res: dict) -> str:
     if h2:
         add(f"- H2 (exploratory): {h2['reading']}. {_peak_words(h2)} Pooled slope of step "
             f"{_n(h2['pooled_slope'])} log-odds per SD" +
-            (f", and {_n(h2['pooled_slope_with_f'])} with nearby exposure in the model." if "pooled_slope_with_f" in h2 else "."))
+            (f", and {_n(h2['pooled_slope_with_f'])} with nearby exposure in the model." if "pooled_slope_with_f" in h2 else ".") +
+            (" The rule for whether the best step moves did not pass Gate 4, so that part of H2 is not testable with these scores."
+             if g4 and not g4["pass"] else ""))
     else:
         add("- H2: not testable with these scores. Gate 1 failed with nearby exposure and with its one allowed replacement.")
     add(f"- H1 (exploratory): own history {'beats' if res['h1']['supported'] else 'does not beat'} another viewer's history "
@@ -337,6 +345,10 @@ def render(res: dict) -> str:
     add("")
     if h2:
         L.extend(_h2_block(h2, "Main run"))
+        if g4 and not g4["pass"]:
+            add("The rule for movement (both thirds have a peak, and delta's interval excludes zero) did not pass Gate 4. By the "
+                "framework the movement part of H2 is not testable with these scores; delta above is shown for the record.")
+            add("")
         for i, half in enumerate(res.get("h2_pool_halves") or []):
             add(f"- Pool half {i + 1} (video id hashed), exploratory: {half['reading']}; delta {_n(half['delta'], 2)} SD, "
                 f"95% interval {_ci(half['delta_ci95'], 2)}; {_n(half['n'])} rows.")
@@ -441,7 +453,10 @@ def render(res: dict) -> str:
         add(f"- **Power: {_word(g4['pass']).lower()}.** At a slope of {_n(vs, 2)}, a planted 0.5 SD shift is read as movement with the "
             f"right sign in {_pct(pd_['shrinks'], 0)} of samples when the best step shrinks with nearby exposure and in "
             f"{_pct(pd_['grows'], 0)} when it grows. The framework asks for 80% in both directions."
-            + ("" if g4["pass"] else " **The confirmatory run is labelled underpowered before it starts.**"))
+            + ("" if g4["pass"] else " **The confirmatory run is labelled underpowered before it starts.** The framework also "
+               "says the one-model step replaces the old comparison only if it passes this gate. It has not passed, so "
+               "**the movement part of H2 is not testable with these scores as the rule stands.** Whether a peak exists is "
+               "still reported, and H1, H5 and H7 go ahead."))
         add(f"- **False alarms: {'not measurable' if g4['rule_valid'] is None else _word(g4['rule_valid']).lower()}.** With no shift "
             f"planted, the rule reads movement in {_pct(fa['rate'], 0)} of samples at a slope of {_n(vs, 2)}"
             + (f" (highest at any slope: {_pct(fa['worst'], 0)}). " if fa.get("worst") is not None else ". ")
@@ -493,10 +508,11 @@ def render(res: dict) -> str:
             f"{_pct(lo_.get('both_peaks'), 0)} of samples (shrinks) and {_pct(hi_.get('both_peaks'), 0)} (grows), while delta's interval "
             f"excludes zero in {_pct(lo_.get('moved'), 0)} and {_pct(hi_.get('moved'), 0)}. For comparison, the one model itself shows "
             f"a rising then falling slope, each significant, in {_pct(lo_.get('model_peak'), 0)} and {_pct(hi_.get('model_peak'), 0)} of "
-            f"those samples, and in {_pct(pick(0.0).get('model_peak'), 0)} when nothing moves. *One option, not applied and not "
-            "tested for false peaks:* read the existence of a peak from the one model as well. Before that could be a rule it "
-            "would need its own check that a curve which only flattens is not called a peak. The other option is to keep the "
-            "rule and run the confirmatory test labelled underpowered.")
+            f"those samples, and in {_pct(pick(0.0).get('model_peak'), 0)} when the planted peak stays put (a peak is planted there "
+            "too, so that is a correct finding). *One option, not applied and not tested for false peaks:* read the existence "
+            "of a peak from the one model as well. Before that could be a rule it would need its own check that a curve which "
+            "only flattens is not called a peak, and a new pass through this gate. The other option is to keep the rule and "
+            "report the movement part of H2 as not testable.")
     if sb:
         k += 1
         add(f"{k}. **Step barely varies between viewers** ({_pct(sb['s']['viewers'])} of its variance; framework, open decision A). "

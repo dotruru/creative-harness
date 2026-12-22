@@ -171,6 +171,16 @@ def low_battery(floor: int = 25) -> str | None:
     return f"on battery at {m.group(1)}%" if m and int(m.group(1)) < floor else None
 
 
+def write_report(root: Path | None = None, results_dir: Path | None = None, log=print) -> Path:
+    """Write the report again from the results the last run saved. Computes nothing."""
+    saved = Path(root or paths.ROOT) / "cache" / "results.json"
+    out = Path(results_dir or paths.RESULTS) / "kuairand-dev.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(report.render(json.loads(saved.read_text())))
+    log(f"report written to {out} from {saved}")
+    return out
+
+
 def run(root: Path | None = None, results_dir: Path | None = None, n_jobs: int = 6, n_boot: int = 1000,
         power_sims: int = 100, check_sims: int = 0, seed: int = 0, log=print, stop_after: str | None = None,
         confirmatory_viewers: int = CONFIRMATORY_VIEWERS, check_boot: int = 100,

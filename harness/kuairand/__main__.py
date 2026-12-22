@@ -16,11 +16,16 @@ def main(argv=None) -> None:
     d.add_argument("--shuffles", type=int, default=None, help="placebo shuffles for Gate 3 (default: the framework's 20)")
     d.add_argument("--seed", type=int, default=0)
     d.add_argument("--stop-after", choices=["embed"], default=None)
+    sub.add_parser("report", help="write the report again from the results the last dev run saved")
     a = ap.parse_args(argv)
     if a.cmd == "fetch":
         from harness.kuairand import fetch
 
         fetch.main(a.what)
+    elif a.cmd == "report":
+        from harness.kuairand import pipeline
+
+        pipeline.write_report()
     else:
         from harness.kuairand import pipeline
 

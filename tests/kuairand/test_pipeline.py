@@ -87,6 +87,15 @@ def test_placebo_runs_once_per_shuffle_and_gate4_is_read_at_the_framework_slope(
     assert res["h2"]["move"]["gap"] > 0 and "break_gap" in res["h2"]
 
 
+def test_report_can_be_written_again_from_the_saved_results_without_running_anything(dev_run):
+    root, _ = dev_run
+    out = root / "results" / "kuairand-dev.md"
+    first = out.read_text()
+    out.write_text("stale")
+    pipeline.write_report(root=root, results_dir=root / "results", log=lambda *_: None)
+    assert out.read_text() == first
+
+
 def test_pipeline_never_names_the_27k_files():
     import inspect
 
