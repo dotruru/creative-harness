@@ -87,3 +87,22 @@ def test_load_captions_repairs_rows_whose_caption_was_split_at_a_comma(tmp_path)
     assert caps.duration[caps.video_id == 777].iloc[0] == 95333.0
     assert np.isnan(caps.duration[caps.video_id == 778].iloc[0])
     assert caps.attrs["repaired_rows"] == 2
+
+
+def test_weight_file_is_picked_from_the_snapshot_and_hashed(tmp_path):
+    import hashlib
+
+    snap = tmp_path / "snapshots" / "abc123"
+    snap.mkdir(parents=True)
+    (snap / "config.json").write_text("{}")
+    (snap / "pytorch_model.bin").write_bytes(b"weights-as-bin")
+    picked = et.pick_weights(snap)
+    assert picked.name == "pytorch_model.bin"
+    assert et.describe_weights(picked) == {"revision": "abc123", "file": "pytorch_model.bin", "bytes": 14,
+                                           "sha256": hashlib.sha256(b"weights-as-bin").hexdigest()}
+    (snap / "model.safetensors").write_bytes(b"weights-as-safetensors")
+    assert et.pick_weights(snap).name == "model.safetensors"       # the loader's own preference, made explicit
+    (snap / "model.safetensors").unlink()
+    (snap / "pytorch_model.bin").unlink()
+    with pytest.raises(FileNotFoundError):
+        et.pick_weights(snap)

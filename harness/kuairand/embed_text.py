@@ -123,21 +123,77 @@ def _load(key: str, fp16: bool):
     from transformers import AutoModel, AutoTokenizer
 
     repo = MODELS[key]["repo"]
-    tok = AutoTokenizer.from_pretrained(repo)
-    model = AutoModel.from_pretrained(repo, dtype=torch.float16 if fp16 else torch.float32)
+    # One weight file, named: without this the loader may take a converted file from another
+    # snapshot when it is online and the snapshot's own file when it is not (framework, change 12).
+    rev, weights = model_revision(key), pick_weights(snapshot_dir(key))
+    tok = AutoTokenizer.from_pretrained(repo, revision=rev)
+    model = AutoModel.from_pretrained(repo, revision=rev, use_safetensors=weights.suffix == ".safetensors",
+                                      dtype=torch.float16 if fp16 else torch.float32)
     return tok, model.to(device()).eval()
+
+
+def snapshot_dir(key: str) -> Path:
+    """The local snapshot folder of the model: the one that holds config.json."""
+    from huggingface_hub import try_to_load_from_cache
+
+    # fetch.py downloads only the files the model needs, so the snapshot is partial on purpose.
+    found = try_to_load_from_cache(MODELS[key]["repo"], "config.json")
+    if not isinstance(found, str):
+        raise FileNotFoundError(f"{MODELS[key]['repo']} is not in the local Hugging Face cache")
+    return Path(found).parent
 
 
 def model_revision(key: str) -> str:
     """The Hugging Face commit of the local snapshot, so the checkpoint can be frozen by hash."""
-    from huggingface_hub import try_to_load_from_cache
+    return snapshot_dir(key).name
 
-    # fetch.py downloads only the files the model needs, so the snapshot is partial on purpose;
-    # the commit is the name of the folder that holds config.json.
-    found = try_to_load_from_cache(MODELS[key]["repo"], "config.json")
-    if not isinstance(found, str):
-        raise FileNotFoundError(f"{MODELS[key]['repo']} is not in the local Hugging Face cache")
-    return Path(found).parent.name
+
+WEIGHT_NAMES = ("model.safetensors", "pytorch_model.bin")   # in the loader's own order of preference
+
+
+def pick_weights(snapshot: Path) -> Path:
+    """The weight file the loader is told to use: the first of WEIGHT_NAMES in the snapshot."""
+    for name in WEIGHT_NAMES:
+        if (Path(snapshot) / name).exists():
+            return Path(snapshot) / name
+    raise FileNotFoundError(f"no weight file in {snapshot}")
+
+
+def describe_weights(path: Path) -> dict:
+    """What the freeze pins: the snapshot commit, the file name, its size and its SHA-256."""
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 24), b""):
+            h.update(block)
+    return {"revision": Path(path).parent.name, "file": Path(path).name, "bytes": int(Path(path).stat().st_size),
+            "sha256": h.hexdigest()}
+
+
+def weights_file(key: str) -> dict:
+    return describe_weights(pick_weights(snapshot_dir(key)))
+
+
+def other_weight_files(key: str) -> list[dict]:
+    """Weight files of the same model in other local snapshots, each with whether it holds
+    exactly the same tensors as the pinned file. The loader does not use them; they are listed
+    so that a stray file cannot pass for the pinned one unnoticed."""
+    import torch
+    from safetensors.torch import load_file
+
+    def tensors(p: Path):
+        return load_file(str(p)) if p.suffix == ".safetensors" else torch.load(p, map_location="cpu", weights_only=True)
+
+    pinned = pick_weights(snapshot_dir(key))
+    others = [d / n for d in sorted(pinned.parent.parent.iterdir()) if d.is_dir() and d != pinned.parent
+              for n in WEIGHT_NAMES if (d / n).exists()]
+    if not others:
+        return []
+    ref, out = tensors(pinned), []
+    for f in others:
+        t = tensors(f)
+        same = set(t) == set(ref) and all(t[k].shape == ref[k].shape and torch.equal(t[k], ref[k].to(t[k].dtype)) for k in t)
+        out.append(dict(describe_weights(f), same_tensors=bool(same)))
+    return out
 
 
 def _embed_real(texts, key: str, batch_size: int = BATCH, max_tokens: int = MAX_TOKENS,
