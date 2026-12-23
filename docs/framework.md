@@ -211,7 +211,7 @@ The probe matters most. If the scores add nothing over a probe on the same embed
 - **Gate 4 fails on power, so the movement part of H2 is not testable with these scores as the rule stands.** At a slope of 0.10 the rule read a planted 0.5 SD shift as movement in 1% of simulated samples when the best step shrinks and 0% when it grows. The part that fails is step 2: the two-lines test found a peak in both thirds in 1% and 0% of samples. Step 3 did what it was built for: Δ's interval excluded zero with the right sign in 100% of samples in both directions and in 4% when nothing moved, and the mean Δ was −0.49, 0.01 and 0.51 for planted shifts of −0.5, 0 and +0.5.
 - **False alarms could not be measured for the whole rule**, because it found a peak in both thirds too rarely to read movement at all.
 
-A further change is put to the owner in the report's open point 1: read the existence of a peak from the one model too. It is this project's proposal, it is not approved, and it is not applied. It would need its own check against calling a flattening curve a peak, and a new pass through Gate 4.
+**Decided by the owner on 23 December 2026: the rule is kept.** The movement part of H2 is reported as not testable with these scores. Whether a peak exists is still reported, and H1, H5 and H7 go ahead. The other option, reading the existence of a peak from the one model too (this project's proposal, report open point 1), was not taken and is not tested.
 
 **Open decisions for the owner.** The approval covers the default named in each. The other option stays open until the freeze.
 

@@ -496,7 +496,7 @@ def render(res: dict) -> str:
     # ------------------------------------------------------------ open points
     add("## Open points")
     add("")
-    add("None of these is decided here. Each is for Aru.")
+    add("Each of these is for Aru. A point that has been decided says so; the others are open.")
     add("")
     k = 0
     if g4 and not g4["pass"]:
@@ -512,7 +512,8 @@ def render(res: dict) -> str:
             "too, so that is a correct finding). *One option, not applied and not tested for false peaks:* read the existence "
             "of a peak from the one model as well. Before that could be a rule it would need its own check that a curve which "
             "only flattens is not called a peak, and a new pass through this gate. The other option is to keep the rule and "
-            "report the movement part of H2 as not testable.")
+            "report the movement part of H2 as not testable. **Decided by Aru on 23 December 2026: the rule is kept.** The "
+            "movement part of H2 is reported as not testable with these scores, and the first option is not pursued.")
     if sb:
         k += 1
         add(f"{k}. **Step barely varies between viewers** ({_pct(sb['s']['viewers'])} of its variance; framework, open decision A). "
