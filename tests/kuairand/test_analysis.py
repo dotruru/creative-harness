@@ -146,6 +146,13 @@ def test_h7_gain_is_positive_only_when_the_scores_carry_signal():
     assert set(good) >= {"auc_base", "auc_full", "gain_auc", "auc_ci95", "n"}
 
 
+def test_h7_runs_without_a_creator_flag_when_the_data_has_no_creator_id():
+    df = make_table(step_slope=-0.6, seed=7).drop(columns="seen_creator")
+    out = analysis.h7(df, n_boot=50, seed=0)
+    assert out["supported"] and out["baseline"] == analysis.CONTROLS
+    assert analysis.h7(make_table(step_slope=-0.6, seed=7), n_boot=50, seed=0)["baseline"] == analysis.CONTROLS + ["seen_creator"]
+
+
 def test_h1_prefers_own_history_when_only_own_scores_predict():
     df = make_table(own_effect=-0.6, seed=9)
     rng = np.random.default_rng(0)

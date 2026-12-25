@@ -54,9 +54,9 @@ def _third_line(name: str, t: dict) -> str:
             f"| {_n(t['b_high'])} (p = {_n(t['p_high'])}) | {t['shape']} | {_n(t['peak'])} |")
 
 
-def _h2_block(h: dict, title: str) -> list[str]:
+def _h2_block(h: dict, title: str, label: str = "exploratory") -> list[str]:
     mv = h.get("move") or {}
-    out = [f"**{title}** (exploratory, {_n(h['n'])} rows, nearby exposure = `{h['f_col']}`)", "",
+    out = [f"**{title}** ({label}, {_n(h['n'])} rows, nearby exposure = `{h['f_col']}`)", "",
            "Does a peak exist? The two-lines test in the low and the high third:", "",
            "| Third of nearby exposure | Rows | Break (SD of step) | Break inside middle 80% | Slope below | Slope above | Shape | Middle peak |",
            "| --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -86,6 +86,121 @@ def _h2_block(h: dict, title: str) -> list[str]:
                f"95% interval {_ci(h['pooled_with_f_ci95'])} (viewer-clustered)."] if "pooled_slope_with_f" in h else []),
             f"- Reading by the framework's table: **{h['reading']}**" + (f" ({h['direction']})." if h.get("direction") else "."), ""]
     return out
+
+
+def gate3_lines(g3: dict, vectors: str = "caption vectors") -> list[str]:
+    """The placebo section, shared by every run that uses gates.gate3. `vectors` names what was shuffled."""
+    L: list[str] = []
+    add = L.append
+    add("## Gate 3: placebo")
+    add("")
+    n_sh = g3["n_shuffles"]
+    add(f"**{_word(g3['pass'] if n_sh else None)}.** The {vectors} were dealt out again across videos {n_sh} times, each with its own fixed "
+        f"seed. Every score was recomputed and the four rules were run on each shuffle. The gate is judged on readings: each rule "
+        f"may come out non-null in at most {g3['allowed']} of the {n_sh} shuffles."
+        + ("" if n_sh == g3["needed_shuffles"] else f" **The framework asks for {g3['needed_shuffles']} shuffles; this run made {n_sh}.**"))
+    add("")
+    add("| Rule | Non-null readings | Allowed | Result |")
+    add("| --- | --- | --- | --- |")
+    for rule, hits in (g3.get("hits") or {}).items():
+        add(f"| {rule} | {hits} of {n_sh} | {g3['allowed']} | {_pf(hits <= g3['allowed'])} |")
+    add("")
+    add("| Shuffle | H2 reading | H2 pooled slope of step | H1 difference in log-loss | H5 coefficient of `r` | H7 gain in log-loss |")
+    add("| --- | --- | --- | --- | --- | --- |")
+    mark = lambda v, flag: v + (" **(supported)**" if flag else "")
+    for i, r in enumerate(g3["shuffles"]):
+        add(f"| {i + 1} | {r['h2_reading'].split(':')[0]} | {_n(r['h2_pooled_slope'], 4)} ({_ci(r['h2_pooled_ci95'], 4)}) | "
+            + mark(f"{_n(r.get('h1_diff'), 5)} ({_ci(r.get('h1_ci95'), 5)})", r.get("h1_supported")) + " | "
+            + mark(f"{_n(r['h5_coef'], 4)} ({_ci(r['h5_ci95'], 4)})", r["h5_supported"]) + " | "
+            + mark(f"{_n(r['h7_gain'], 5)} ({_ci(r['h7_ci95'], 5)})", r["h7_supported"]) + " |")
+    add("")
+    add("- Brackets hold 95% intervals from the bootstrap over viewers. A rule wrong 5% of the time by chance exceeds "
+        f"{g3['allowed']} of {n_sh} in at most 2% of gates.")
+    losses = sum(1 for r in g3["shuffles"] if r["h7_ci95"][1] is not None and r["h7_ci95"][1] < 0)
+    if losses:
+        add(f"- In {losses} of {n_sh} shuffles the H7 interval lies below zero: the shuffled scores made held-out prediction "
+            "slightly worse, which is what useless predictors do. A loss is not support for H7.")
+    pc = g3.get("placebo_rank_correlations")
+    if pc:
+        add(f"- Shuffling removes meaning but not history length: in the first shuffle, nearby exposure still has a rank "
+            f"correlation of {_n(pc['f_log_depth'], 2)} with log depth (a longer history holds closer neighbours of any vector) and "
+            f"{_n(pc['f_y'], 2)} with staying. Shuffled step has {_n(pc['s_log_depth'], 2)} and {_n(pc['s_y'], 2)}. Log depth is a control.")
+    add("")
+    return L
+
+
+def gate4_lines(g4: dict | None, step_by_third: dict | None, size_note: str, next_run: str = "the confirmatory run",
+                at: str = "the confirmatory size") -> list[str]:
+    """The power section, shared by every run that uses gates.gate4. `size_note` says where the number of
+    simulated viewers comes from; `next_run` names the run the gate speaks for, and `at` its size."""
+    L: list[str] = []
+    add = L.append
+    add(f"## Gate 4: power at {at}")
+    add("")
+    if g4:
+        pd_, md_, fa = g4["power_by_direction"], g4.get("moved_by_direction", {}), g4["false_alarm"]
+        vs = g4["verdict_slope"]
+        add(f"Each simulated sample draws {_n(g4['n_viewers'])} viewers ({size_note}) from the "
+            f"development viewers with replacement, about {_n(g4['rows_per_sim'])} rows. Outcomes keep the fitted effect of the "
+            f"controls and of nearby exposure and gain an inverted V in step. Its break is a line in nearby exposure through the "
+            f"median step: with a shift of -{_n(g4['shift_sd'], 1)} SD the break sits that much lower in the high third than in the "
+            f"low third on average (the best step shrinks); with +{_n(g4['shift_sd'], 1)} SD it sits higher (the best step grows); "
+            f"with 0 it is in the same place. {_n(g4['n_sims'])} samples per line. The gate is read at a slope of "
+            f"{_n(vs, 2)} log-odds per SD, the framework's number.")
+        add("")
+        add("The rule reads movement when both thirds have a peak and the interval for delta excludes zero. The table gives the "
+            "two parts and the rule.")
+        add("")
+        add("| Peak slope | Planted shift (SD) | Peak found, low third | Peak found, high third | Both | Delta's interval excludes zero | **Rule reads movement** | Mean delta (SD) | SD of delta | Mean model error |")
+        add("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        for r in g4["grid"]:
+            add(f"| {_n(r['slope'], 2)} | {r['shift']:+.1f} | {_pct(r.get('peak_low'), 0)} | {_pct(r.get('peak_high'), 0)} | "
+                f"{_pct(r['both_peaks'], 0)} | {_pct(r.get('moved'), 0)} | **{_pct(r['power'], 0)}** | {_n(r['delta_mean'], 2)} | "
+                f"{_n(r['delta_sd'], 3)} | {_n(r.get('delta_se_mean'), 3)} |")
+        add("")
+        add(f"- **Power: {_word(g4['pass']).lower()}.** At a slope of {_n(vs, 2)}, a planted 0.5 SD shift is read as movement with the "
+            f"right sign in {_pct(pd_['shrinks'], 0)} of samples when the best step shrinks with nearby exposure and in "
+            f"{_pct(pd_['grows'], 0)} when it grows. The framework asks for 80% in both directions."
+            + ("" if g4["pass"] else f" **{next_run[0].upper() + next_run[1:]} is labelled underpowered before it starts.** The framework also "
+               "says the one-model step replaces the old comparison only if it passes this gate. It has not passed, so "
+               "**the movement part of H2 is not testable with these scores as the rule stands.** Whether a peak exists is "
+               "still reported, and H1, H5 and H7 go ahead."))
+        add(f"- **False alarms: {'not measurable' if g4['rule_valid'] is None else _word(g4['rule_valid']).lower()}.** With no shift "
+            f"planted, the rule reads movement in {_pct(fa['rate'], 0)} of samples at a slope of {_n(vs, 2)}"
+            + (f" (highest at any slope: {_pct(fa['worst'], 0)}). " if fa.get("worst") is not None else ". ")
+            + ("The line is " + _pct(fa["max"], 0) + "." if fa["measurable"] else
+               "The rule found a peak in both thirds in under 20% of those samples, so it had little chance to read movement. "
+               "That is not evidence that the rule is sound.")
+            + (" **The rule is not used: the movement part of H2 is not testable with these scores.**" if g4["rule_valid"] is False else ""))
+        if md_:
+            add(f"- **The two parts, read apart.** Delta's interval alone excludes zero with the right sign in "
+                f"{_pct(md_.get('shrinks'), 0)} of samples (shrinks) and {_pct(md_.get('grows'), 0)} (grows) at a slope of {_n(vs, 2)}, "
+                f"and in {_pct(fa.get('moved'), 0)} when nothing moves (highest at any slope: {_pct(fa.get('moved_worst'), 0)}; a sound "
+                "interval gives about 5%). \"Mean delta\" should be -0.5, 0 and +0.5 on the three kinds of line.")
+        st4 = step_by_third
+        if st4:
+            add(f"- Why a peak is hard to find in both thirds: the low third of nearby exposure holds high steps and the high third "
+                f"low steps (Gate 2; they share {_n(st4['shared_width'], 2)} SD). When the best step grows with nearby exposure, each "
+                "third's peak lies towards the edge of its own rows or beyond it.")
+        add("- In this table the interval for delta is delta ± 1.96 × the model's own viewer-clustered error, in place of 1,000 "
+            "bootstrap resamples inside every simulation. \"SD of delta\" beside \"Mean model error\" shows how close that error "
+            "is to the spread actually seen. With a planted shift, movement must also have the planted sign.")
+        bc = g4.get("bootstrap_check")
+        if bc:
+            add(f"- Check with the full rule, bootstrap included ({bc['n_sims']} samples per case, {bc['n_boot']} resamples each; "
+                "too few samples for a rate, enough to see whether the shortcut is far off):")
+            add("")
+            add("| Peak slope | Planted shift (SD) | Readings |")
+            add("| --- | --- | --- |")
+            for case in bc["cases"]:
+                counts: dict = {}
+                for r in case["readings"]:
+                    counts[r.split(":")[0]] = counts.get(r.split(":")[0], 0) + 1
+                add(f"| {_n(case['slope'], 2)} | {case['shift']:+.1f} | " + ", ".join(f"{v} × {k}" for k, v in counts.items()) + " |")
+    else:
+        add("Not run: H2 is not testable with these scores, so there is no H2 rule to power.")
+    add("")
+    return L
 
 
 def _peak_words(h: dict) -> str:
@@ -391,107 +506,10 @@ def render(res: dict) -> str:
     add("")
 
     # ------------------------------------------------------------ gate 3
-    add("## Gate 3: placebo")
-    add("")
-    n_sh = g3["n_shuffles"]
-    add(f"**{_word(g3['pass'] if n_sh else None)}.** The caption vectors were dealt out again across videos {n_sh} times, each with its own fixed "
-        f"seed. Every score was recomputed and the four rules were run on each shuffle. The gate is judged on readings: each rule "
-        f"may come out non-null in at most {g3['allowed']} of the {n_sh} shuffles."
-        + ("" if n_sh == g3["needed_shuffles"] else f" **The framework asks for {g3['needed_shuffles']} shuffles; this run made {n_sh}.**"))
-    add("")
-    add("| Rule | Non-null readings | Allowed | Result |")
-    add("| --- | --- | --- | --- |")
-    for rule, hits in (g3.get("hits") or {}).items():
-        add(f"| {rule} | {hits} of {n_sh} | {g3['allowed']} | {_pf(hits <= g3['allowed'])} |")
-    add("")
-    add("| Shuffle | H2 reading | H2 pooled slope of step | H1 difference in log-loss | H5 coefficient of `r` | H7 gain in log-loss |")
-    add("| --- | --- | --- | --- | --- | --- |")
-    mark = lambda v, flag: v + (" **(supported)**" if flag else "")
-    for i, r in enumerate(g3["shuffles"]):
-        add(f"| {i + 1} | {r['h2_reading'].split(':')[0]} | {_n(r['h2_pooled_slope'], 4)} ({_ci(r['h2_pooled_ci95'], 4)}) | "
-            + mark(f"{_n(r.get('h1_diff'), 5)} ({_ci(r.get('h1_ci95'), 5)})", r.get("h1_supported")) + " | "
-            + mark(f"{_n(r['h5_coef'], 4)} ({_ci(r['h5_ci95'], 4)})", r["h5_supported"]) + " | "
-            + mark(f"{_n(r['h7_gain'], 5)} ({_ci(r['h7_ci95'], 5)})", r["h7_supported"]) + " |")
-    add("")
-    add("- Brackets hold 95% intervals from the bootstrap over viewers. A rule wrong 5% of the time by chance exceeds "
-        f"{g3['allowed']} of {n_sh} in at most 2% of gates.")
-    losses = sum(1 for r in g3["shuffles"] if r["h7_ci95"][1] is not None and r["h7_ci95"][1] < 0)
-    if losses:
-        add(f"- In {losses} of {n_sh} shuffles the H7 interval lies below zero: the shuffled scores made held-out prediction "
-            "slightly worse, which is what useless predictors do. A loss is not support for H7.")
-    pc = g3.get("placebo_rank_correlations")
-    if pc:
-        add(f"- Shuffling removes meaning but not history length: in the first shuffle, nearby exposure still has a rank "
-            f"correlation of {_n(pc['f_log_depth'], 2)} with log depth (a longer history holds closer neighbours of any vector) and "
-            f"{_n(pc['f_y'], 2)} with staying. Shuffled step has {_n(pc['s_log_depth'], 2)} and {_n(pc['s_y'], 2)}. Log depth is a control.")
-    add("")
+    L.extend(gate3_lines(g3))
 
     # ------------------------------------------------------------ gate 4
-    add("## Gate 4: power at the confirmatory size")
-    add("")
-    if g4:
-        pd_, md_, fa = g4["power_by_direction"], g4.get("moved_by_direction", {}), g4["false_alarm"]
-        vs = g4["verdict_slope"]
-        add(f"Each simulated sample draws {_n(g4['n_viewers'])} viewers (27,285 minus the 1,000 development viewers) from the "
-            f"development viewers with replacement, about {_n(g4['rows_per_sim'])} rows. Outcomes keep the fitted effect of the "
-            f"controls and of nearby exposure and gain an inverted V in step. Its break is a line in nearby exposure through the "
-            f"median step: with a shift of -{_n(g4['shift_sd'], 1)} SD the break sits that much lower in the high third than in the "
-            f"low third on average (the best step shrinks); with +{_n(g4['shift_sd'], 1)} SD it sits higher (the best step grows); "
-            f"with 0 it is in the same place. {_n(g4['n_sims'])} samples per line. The gate is read at a slope of "
-            f"{_n(vs, 2)} log-odds per SD, the framework's number.")
-        add("")
-        add("The rule reads movement when both thirds have a peak and the interval for delta excludes zero. The table gives the "
-            "two parts and the rule.")
-        add("")
-        add("| Peak slope | Planted shift (SD) | Peak found, low third | Peak found, high third | Both | Delta's interval excludes zero | **Rule reads movement** | Mean delta (SD) | SD of delta | Mean model error |")
-        add("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
-        for r in g4["grid"]:
-            add(f"| {_n(r['slope'], 2)} | {r['shift']:+.1f} | {_pct(r.get('peak_low'), 0)} | {_pct(r.get('peak_high'), 0)} | "
-                f"{_pct(r['both_peaks'], 0)} | {_pct(r.get('moved'), 0)} | **{_pct(r['power'], 0)}** | {_n(r['delta_mean'], 2)} | "
-                f"{_n(r['delta_sd'], 3)} | {_n(r.get('delta_se_mean'), 3)} |")
-        add("")
-        add(f"- **Power: {_word(g4['pass']).lower()}.** At a slope of {_n(vs, 2)}, a planted 0.5 SD shift is read as movement with the "
-            f"right sign in {_pct(pd_['shrinks'], 0)} of samples when the best step shrinks with nearby exposure and in "
-            f"{_pct(pd_['grows'], 0)} when it grows. The framework asks for 80% in both directions."
-            + ("" if g4["pass"] else " **The confirmatory run is labelled underpowered before it starts.** The framework also "
-               "says the one-model step replaces the old comparison only if it passes this gate. It has not passed, so "
-               "**the movement part of H2 is not testable with these scores as the rule stands.** Whether a peak exists is "
-               "still reported, and H1, H5 and H7 go ahead."))
-        add(f"- **False alarms: {'not measurable' if g4['rule_valid'] is None else _word(g4['rule_valid']).lower()}.** With no shift "
-            f"planted, the rule reads movement in {_pct(fa['rate'], 0)} of samples at a slope of {_n(vs, 2)}"
-            + (f" (highest at any slope: {_pct(fa['worst'], 0)}). " if fa.get("worst") is not None else ". ")
-            + ("The line is " + _pct(fa["max"], 0) + "." if fa["measurable"] else
-               "The rule found a peak in both thirds in under 20% of those samples, so it had little chance to read movement. "
-               "That is not evidence that the rule is sound.")
-            + (" **The rule is not used: the movement part of H2 is not testable with these scores.**" if g4["rule_valid"] is False else ""))
-        if md_:
-            add(f"- **The two parts, read apart.** Delta's interval alone excludes zero with the right sign in "
-                f"{_pct(md_.get('shrinks'), 0)} of samples (shrinks) and {_pct(md_.get('grows'), 0)} (grows) at a slope of {_n(vs, 2)}, "
-                f"and in {_pct(fa.get('moved'), 0)} when nothing moves (highest at any slope: {_pct(fa.get('moved_worst'), 0)}; a sound "
-                "interval gives about 5%). \"Mean delta\" should be -0.5, 0 and +0.5 on the three kinds of line.")
-        st4 = res.get("step_by_third")
-        if st4:
-            add(f"- Why a peak is hard to find in both thirds: the low third of nearby exposure holds high steps and the high third "
-                f"low steps (Gate 2; they share {_n(st4['shared_width'], 2)} SD). When the best step grows with nearby exposure, each "
-                "third's peak lies towards the edge of its own rows or beyond it.")
-        add("- In this table the interval for delta is delta ± 1.96 × the model's own viewer-clustered error, in place of 1,000 "
-            "bootstrap resamples inside every simulation. \"SD of delta\" beside \"Mean model error\" shows how close that error "
-            "is to the spread actually seen. With a planted shift, movement must also have the planted sign.")
-        bc = g4.get("bootstrap_check")
-        if bc:
-            add(f"- Check with the full rule, bootstrap included ({bc['n_sims']} samples per case, {bc['n_boot']} resamples each; "
-                "too few samples for a rate, enough to see whether the shortcut is far off):")
-            add("")
-            add("| Peak slope | Planted shift (SD) | Readings |")
-            add("| --- | --- | --- |")
-            for case in bc["cases"]:
-                counts: dict = {}
-                for r in case["readings"]:
-                    counts[r.split(":")[0]] = counts.get(r.split(":")[0], 0) + 1
-                add(f"| {_n(case['slope'], 2)} | {case['shift']:+.1f} | " + ", ".join(f"{v} × {k}" for k, v in counts.items()) + " |")
-    else:
-        add("Not run: H2 is not testable with these scores, so there is no H2 rule to power.")
-    add("")
+    L.extend(gate4_lines(g4, res.get("step_by_third"), "27,285 minus the 1,000 development viewers"))
 
     # ------------------------------------------------------------ open points
     add("## Open points")

@@ -294,14 +294,17 @@ def h7(df: pd.DataFrame, f_col: str = "f", n_boot: int = 1000, seed: int = 0,
     """Add s, f and r to the baseline (controls, seen-creator flag, content-only probe) and
     compare held-out log-loss over 5 folds split by viewer. Supported if the 95% bootstrap
     interval of the gain excludes zero on the positive side. The AUC gain is reported beside it.
-    Rows without recent similarity (first video of a session) are left out of both models."""
+    Rows without recent similarity (first video of a session) are left out of both models.
+    A table with no `seen_creator` column (a dataset with no creator id) runs without the flag;
+    the baseline used is returned."""
     extra = [f_col if c == "f" else c for c in extra]
     ok = np.isfinite(df[extra].to_numpy(float)).all(axis=1)
     d = df[ok]
     y, users = d["y"].to_numpy(float), d["user_id"].to_numpy()
     folds = _folds(d, seed)
     pt = {k: v[ok] for k, v in probe_train.items()} if probe_train is not None else None
-    p_base, p_full = _cv_two_stage(CONTROLS + ["seen_creator"], extra, d, y, folds, d["probe"].to_numpy(float), pt)
+    baseline = CONTROLS + (["seen_creator"] if "seen_creator" in d else [])
+    p_base, p_full = _cv_two_stage(baseline, extra, d, y, folds, d["probe"].to_numpy(float), pt)
     gain_rows = stats.row_log_loss(y, p_base) - stats.row_log_loss(y, p_full)
     boot = stats.ViewerBootstrap(users, seed)
     g_draws, a_draws = [], []
@@ -314,7 +317,7 @@ def h7(df: pd.DataFrame, f_col: str = "f", n_boot: int = 1000, seed: int = 0,
     return {"gain_log_loss": float(gain_rows.mean()), "ci95": ci, "supported": bool(ci[0] > 0),
             "log_loss_base": stats.log_loss(y, p_base), "log_loss_full": stats.log_loss(y, p_full),
             "auc_base": a0, "auc_full": a1, "gain_auc": float(a1 - a0), "auc_ci95": auc_ci, "n": int(len(d)),
-            "added": list(extra)}
+            "added": list(extra), "baseline": list(baseline)}
 
 
 # ---------------------------------------------------------------- H1
