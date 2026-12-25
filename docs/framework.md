@@ -221,6 +221,87 @@ The probe matters most. If the scores add nothing over a probe on the same embed
 - **D. Unplayed covers in history.** Default: they count as shown. The other option is a history of played videos only.
 - **E. The cost of Gate 3.** 20 shuffles is this project's choice. Fewer shuffles cost less and count chance misses less well.
 
+## The same test on pictures: SegMM
+
+**Proposal of 25 December 2026. Not approved, and nothing has been run.** The owner asked on 25 December for the first test to be tried on pictures after the caption run came back mostly null. Everything in this section is this project's own proposal. It was written from the interaction log and the first 60,000 lines of the feature files, before any score existed. No score has been joined to an outcome.
+
+**Every estimate from this run is descriptive.** It is not exploratory evidence for a cause and not a confirmation. The reason is the first line of the table below.
+
+### The dataset
+
+[SegMM](https://github.com/hezy18/SegMMInterest/blob/main/SegMM.md) is a Kuaishou log released with a SIGIR 2025 paper ([He et al.](https://arxiv.org/abs/2504.04237); abstract read, paper not read). The dataset page and the feature script were read in full on 25 December 2026.
+
+- **Log.** 902,115 rows, 2,368 viewers, 362,430 videos, 3.35 days, videos of 5 to 200 seconds. The page gives the viewer and video counts and says "3 days"; the rest was counted from the file. Timestamps are shifted, so the dates are unknown. The page does not say how the viewers or the days were picked.
+- **Pictures.** One vector per segment, where a segment is one frame taken every 5 seconds ([feature script](https://github.com/hezy18/SegMMInterest/blob/main/data_process/visual_feature_extractor.py)). The script loads `clip-vit-large-patch14-336` and averages the last layer over the image patches. That gives 1,024 numbers per frame. It is not the image embedding CLIP was trained to compare with text. The vectors come in five files of 1,003,901 lines each.
+- **Licence.** None is stated on the dataset page or in the repository.
+- **Not here.** No captions, no sound, no creator id, no screen or tab field, no random-exposure flag, no position in the feed.
+
+### What is different from KuaiRand
+
+| | KuaiRand caption run | SegMM picture run | What follows |
+| --- | --- | --- | --- |
+| Who chose the video | A uniform random draw for the tested rows | The recommender, for every row | Nothing here is causal. A recommender picks videos near a viewer's history that it expects them to watch, so staying and closeness to history are tied together by construction |
+| Stay rate (3 s or more) | 36.5% of analysed rows | 75.3% of all rows | The outcome sits near its ceiling. The log has no row with zero play time (the shortest is 1 ms), so it seems to hold only videos that started playing |
+| History | 31 days of logs; median 7,786 videos before a row | 3.35 days; median 245 videos before a row | Step and nearby exposure measure distance from three days of viewing, not from a viewer's past. Rows early in the log have almost no history |
+| Viewers per video | About 150 random viewers for each of 7,583 videos | 61.8% of videos were shown to one viewer only | The video control does not exist for most videos (see "Setup") |
+| Content vector | Caption and cover text, one sentence model | Frames, CLIP vision features from the dataset | A result is about how a video looks. The two runs share no video and no viewer |
+| Creator id | Yes | No | The seen-creator flag in the H7 baseline cannot be built |
+| Screen | `tab` field | None | Gate 0's screen check cannot be run |
+
+### Setup, fixed before any score meets an outcome
+
+Where a line is not mentioned here, the rule of the KuaiRand test applies as written, including its decision rules, its two-lines details and the 23 December decision to keep the H2 rule.
+
+- **Rows.** Every row of the log is a candidate. There is no random flag to select on.
+- **Development and held-out viewers.** 1,000 development viewers are fixed by a rule that reads nothing but the viewer id: the 1,000 ids whose SHA-256 of `segmm-development-v1:<id>` sorts lowest. The other 1,368 viewers are held out. Their rows are never scored against an outcome in this run. The development viewers have 388,125 rows; the held-out viewers have 513,990.
+- **History.** Every distinct video with an earlier `time_ms` for the same viewer, from the start of the log. 96.3% of rows share their `time_ms` with another row of the same viewer (median batch 4), and the order inside a batch is not recorded. So a row never has a video of its own batch in its history, the same rule as KuaiRand's change 2.
+- **Rows dropped.** A row is dropped if the viewer had already been shown that video, or if its history holds fewer than 30 videos. On the development viewers the two counts are 427 and 31,145, which leaves 356,553 rows from 960 viewers. A row is also dropped if its own video has no vector, or if fewer than 30 of its history videos have one. Those counts are reported when the vectors are read.
+- **Outcome.** `y` = 1 if `playing_time` ≥ 3,000. Secondary: the rank of the watch ratio among videos of similar length. `wtd_effective_view` is not used: the page does not define it. It is 1 for 39.4% of rows and never 1 when `y` is 0.
+- **Video vector.** The mean of a video's segment vectors, then L2-normalised, then centred: the mean of those unit vectors over all videos in the log is subtracted and the result is L2-normalised again. The reason was measured on the first 60,000 lines of the feature files, with no outcome involved. As shipped, two random lines have a cosine of 0.934 on average (1st to 99th percentile 0.856 to 0.974), because every vector shares one large direction. Without centring, the centre of any history is close to that shared direction, and step would measure how ordinary a frame looks. After centring the average is 0.001 (−0.586 to 0.627), and neighbouring lines keep a median cosine of 0.612. Neighbouring lines are probably frames of the same video; that can be checked only with the index file. Centring uses which videos are in the log and nothing else. The run with vectors as shipped is reported beside the main one (open decision S3).
+- **No model is chosen.** The dataset ships one set of features, so there is no comparison of embedding models. The freeze records the SHA-256 of the five feature files and of the index file instead of a model checkpoint.
+- **Controls.** The viewer's stay rate on their other rows. The video's stay rate among other viewers' rows. Log video length. Log depth. Both stay rates leave the row itself out and are computed over all 2,368 viewers. So the outcomes of held-out viewers enter the development run through these two controls, and in no other way.
+- **Minimum for the video control.** The main analysis keeps a row only if at least 5 rows of its video belong to other viewers. That is 148,629 of the 356,553 kept development rows, on 28,887 videos. Five is about what the KuaiRand development run had (a mean of about 5 outcomes per video). A stay rate from 5 outcomes is noisy, so the control removes only part of what viewers share about a video. Three fixed checks are reported beside the main result: a minimum of 10 (93,839 rows), a minimum of 20 (51,291 rows), and all kept rows with the overall stay rate standing in where a video has no other viewer. This filter keeps the videos the recommender showed most.
+- **Sessions, recent similarity, uncertainty.** As in the KuaiRand test: a session ends at a gap of 30 minutes; `r` uses the 5 most recent videos with an earlier request time in the same session; 1,000 bootstrap resamples of viewers; two-sided tests at α = 0.05.
+- **H1 partner.** The other development viewer nearest in distinct videos shown.
+- **H7 baseline.** The controls and the content-only probe on the same video vector. There is no seen-creator flag.
+- **Folds.** Five folds split by viewer inside the development viewers.
+
+### Rules that cannot be carried out as written
+
+| Rule of the KuaiRand test | What blocks it on SegMM | Proposed for this run |
+| --- | --- | --- |
+| Test rows are random exposures | No row is random | Use every row and label every estimate descriptive |
+| The video's stay rate among other viewers' random rows controls for what viewers share | 61.8% of videos have one viewer. 41.5% of rows have at least 5 rows from other viewers | The minimum of 5 above, with the three fixed checks |
+| History runs from the first log day, over weeks | The log holds 3.35 days | Use what there is and state the limit. The 30-video minimum stays |
+| H7's baseline has a seen-creator flag; the model choice is checked with a split by creator | No creator id | H7 runs without the flag. No split by creator |
+| Two embedding models are compared on the probe | One set of features | No choice is made |
+| Gate 0, captions: 90% of history videos have text | No text | The same 90% line, for history videos with a vector |
+| Gate 0, screen | No screen field | Not run. Stated as a limit. 36.9% of rows play longer than the video lasts, which fits a feed that loops, but that is a guess |
+| Gate 0, viewer ids can be found in the larger version | There is one version | Replaced by the split rule above |
+| Gate 4 simulates the confirmatory size of 26,285 viewers | The held-out set is 1,368 viewers | Simulate 1,368 viewers |
+
+Gates 1, 2 and 3 run as written. Gate 3 shuffles the video vectors across videos 20 times.
+
+### Freeze
+
+Before any score is joined to `playing_time`: the code commit, the SHA-256 of the five feature files and the index file, the pooling and centring rule, and the SHA-256 of the score file are written down and shown in the report.
+
+### What this run cannot show
+
+- **Cause.** The recommender chose every video. A link between step and staying can come from the recommender's own model of the viewer. H1 is the most exposed: the recommender picks videos near the viewer's own history, so own history can beat another viewer's history with no taste effect at all.
+- **Pictures against captions.** The two runs differ in viewers, videos, dates, exposure rule, stay rate and history length as well as in the content vector. A difference between them cannot be put down to pictures.
+- **Sound and words.** One frame every 5 seconds carries no audio and no caption.
+- **A viewer's past.** Three days of history.
+- **The first seconds.** A video shorter than 10 seconds has one or two frames. Staying 3 seconds is decided before the second frame.
+- **Anything about the held-out viewers.** They are not analysed here.
+
+### Open decisions for the owner
+
+- **S1. The split.** Default: 1,000 development viewers by the hash rule, 1,368 held out. The other option is to use all 2,368 at once and have no clean set left for a later check.
+- **S2. The minimum for the video control.** Default: 5 rows from other viewers, with 10, 20 and "all rows" reported beside it.
+- **S3. Centring.** Default: centred vectors for the main run, vectors as shipped reported beside it. The other option is the reverse.
+- **S4. The index file.** `SegMM_photoidframeid2lineid.json` (105 MB) maps each video to its lines in the feature files. Without it no video has a vector. Its download is not approved yet.
+
 ## Later tests
 
 | Test | Data | What it adds | What blocks it |
