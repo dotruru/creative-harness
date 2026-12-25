@@ -22,7 +22,7 @@ dependencies = [
 dev = ["pytest"]
 
 [tool.setuptools]
-packages = ["harness", "harness.corpus", "harness.kuairand"]
+packages = ["harness", "harness.corpus", "harness.kuairand", "harness.segmm"]
 
 [tool.setuptools.package-data]
 "harness.corpus" = ["fixtures/*.json"]

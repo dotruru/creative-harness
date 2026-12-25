@@ -139,14 +139,16 @@ def screen_decision(table: pd.DataFrame) -> dict:
 def viewer_arrays(log: pd.DataFrame) -> dict[int, dict[str, np.ndarray]]:
     """Per viewer, plain arrays for scoring. `first_videos` lists the distinct videos in order
     of first showing with `first_times`; `first_before[i]` says how many of them were shown
-    strictly before exposure i, so the history of exposure i is `first_videos[:first_before[i]]`."""
+    strictly before exposure i, so the history of exposure i is `first_videos[:first_before[i]]`.
+    A log with no `is_rand` column (SegMM) has no random row."""
     out = {}
     for user, idx in log.groupby("user_id", sort=False).indices.items():
         sub = log.iloc[idx]
         first = sub["first"].to_numpy()
         out[int(user)] = {
             "video": sub["video_id"].to_numpy(), "time": sub["time_ms"].to_numpy(),
-            "is_rand": sub["is_rand"].to_numpy() == 1, "lo": sub["lo"].to_numpy(),
+            "is_rand": sub["is_rand"].to_numpy() == 1 if "is_rand" in sub else np.zeros(len(sub), dtype=bool),
+            "lo": sub["lo"].to_numpy(),
             "session_start": sub["session_start"].to_numpy(),
             "first_before": sub["depth"].to_numpy(),
             "first_videos": sub["video_id"].to_numpy()[first], "first_times": sub["time_ms"].to_numpy()[first],
